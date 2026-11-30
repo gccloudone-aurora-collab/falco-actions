@@ -47,8 +47,8 @@ jobs:
         with:
           sysdig-image-ref: ${{ needs.capture.outputs.image-ref }}
           sysdig-log-level: warning
-          falco-image: falcosecurity/falco-no-driver
-          falco-version: latest
+          falco-image: falcosecurity/falco
+          falco-version: 0.45.2
           falco-log-level: info
           falco-priority: debug
           extract-hashes: true
@@ -67,7 +67,7 @@ jobs:
         id: sensor
         with:
           mode: live
-          falco-image: falcosecurity/falco-no-driver
+          falco-image: falcosecurity/falco
           falco-log-level: info
           falco-priority: debug
       - run: sleep 5
