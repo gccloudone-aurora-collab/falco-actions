@@ -65,7 +65,7 @@ if [ "$filter_or_chisel" == "filter" ]; then
       docker run --rm --network none \
             -v /tmp:/tmp:ro \
             --entrypoint sysdig \
-            "$SYSDIG_IMAGE_REF" --log-level "$SYSDIG_LOG_LEVEL" \
+            "$SYSDIG_IMAGE_REF" \
             -r "$scap_file_name" -j -p "$output_fields" "$filter" > "$output_file"
 
       # Ensure the output file exists, is not empty and that anybody can read it

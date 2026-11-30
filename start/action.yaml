@@ -8,7 +8,7 @@ inputs:
     default: 'live'
   falco-image:
     description: 'Falco OCI repository (without tag or digest)'
-    default: 'falcosecurity/falco-no-driver'
+    default: 'falcosecurity/falco'
   falco-log-level:
     description: 'Falco internal diagnostic log level'
     default: 'info'
