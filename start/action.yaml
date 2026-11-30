@@ -25,7 +25,7 @@ inputs:
     description: 'Falco version to use'
     type: string
     required: false
-    default: 'latest'
+    default: '0.45.2'
   sysdig-version: 
     description: 'Sysdig version to use'
     type: string
