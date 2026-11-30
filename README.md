@@ -1,37 +1,112 @@
 # Falco Actions
 
-## Container configuration (downstream distribution)
+[![License](https://img.shields.io/github/license/gccloudone-aurora-collab/falco-actions)](./LICENSE)
+[![Test Container Configuration](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-container-configuration.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-container-configuration.yaml)
+[![Test Live Mode](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-live-mode.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-live-mode.yaml)
 
-The start, stop and analyze actions support the internally built Sysdig image
-(`ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf`) by default. Override
-`sysdig-image` and `sysdig-version` to use another compatible distribution.
-`falco-image` defaults to `falcosecurity/falco-no-driver`; `falco-version`
-selects the tag or digest. Repository inputs must not contain a tag or digest.
+Runtime security monitoring and forensic analysis for GitHub Actions workflows.
 
-| Input | Start | Stop | Analyze | Default |
-| --- | --- | --- | --- | --- |
-| `sysdig-image` | yes | yes | yes | internal GHCR image (stop inherits capture) |
-| `sysdig-version` | yes | yes | yes | `latest` (stop inherits capture) |
-| `sysdig-log-level` | yes | yes | yes | `warning` |
-| `sysdig-image-ref` | output | no | input | empty; pass start output to pin replay |
-| `falco-image` | yes | no | yes | `falcosecurity/falco-no-driver` |
-| `falco-version` | yes | no | yes | `latest` |
-| `falco-log-level` | yes | no | yes | `info` |
-| `falco-priority` | yes | no | yes | `debug` |
-| `cicd-rules` | yes | no | yes | `true` |
-| `verbose` | yes | yes | yes | `false` |
+Falco Actions observes activity on Linux runners to help identify suspicious behavior, unexpected system changes and potential software supply chain attacks during CI/CD execution.
 
-Use trusted images with compatible `sysdig` or `falco` executables in PATH.
-The capture image runs privileged; authenticate to private registries before
-calling the actions. Do not take image inputs from untrusted PR content.
-Sysdig replay runs unprivileged with no network and a read-only capture mount.
-Use immutable digests in production. A mutable tag is pulled and resolved
-at start; stop reuses that exact image. Pass the `sysdig-image-ref` output
-through a job output to analyze. If not passed, analyze resolves its own
-configured image and warns if capture metadata differs. Metadata is evidence,
-not executable configuration.
+This repository is a downstream distribution of [falcosecurity/falco-actions](https://github.com/falcosecurity/falco-actions), with configurable container engines, modern eBPF capture, digest-aware image selection and independent diagnostic logging. It uses the official Falco distribution and our separately maintained [Sysdig modern eBPF image](https://github.com/gccloudone-aurora-collab/sysdig-modern-bpf).
+
+[Ghost Based Sensors](https://github.com/gccloudone-aurora-collab/ghost-based-sensors) provides a downstream example of integrating these actions into CI/CD workflows.
+
+## Architecture
+
+| Component | Responsibility | Default container |
+| --- | --- | --- |
+| Falco | Rule-based live detection and offline analysis | `falcosecurity/falco:0.45.2` |
+| Sysdig | System activity capture and evidence extraction | `ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf:latest` |
+| Falco Actions | Sensor lifecycle, capture transfer and reporting | Three composite actions |
+
+The actions support two operating modes:
+
+| Mode | Capture and detection | Best suited for |
+| --- | --- | --- |
+| Live | Falco monitors the runner directly using modern eBPF | Runtime detection and a job-level security summary |
+| Analyze | Sysdig records a SCAP capture; Falco evaluates the recording in a separate job | Detailed forensic analysis, evidence extraction and customized reports |
+
+These are monitoring and detection tools, not automatic attack prevention or workload isolation mechanisms.
+
+## Requirements
+
+- A Linux runner with Docker, suitable privileges and kernel support for modern eBPF.
+- Bash, `jq`, Python 3 and the ability to install the reporting dependencies.
+- Access to the selected container registries. Authenticate before starting the actions if using private images.
+- `contents: read` for checkout and `actions: read` for best-effort correlation of captured events with workflow steps.
+
+Container configuration tests cover `ubuntu-latest` and `ubuntu-24.04`. Compatibility with other runners, architectures and container versions must be validated separately. The default custom Sysdig image targets Linux AMD64.
+
+## Quick start
+
+The examples pin all three composite actions to the same modernization merge commit. Review and update the pin when adopting subsequent changes. Container repositories, versions and log levels can be overridden independently.
+
+### Live mode
+
+Falco starts before the monitored workload and evaluates events as they occur. Stop terminates the sensor and writes detected events to the GitHub Actions job summary when findings are present.
+
+![Live mode architecture](media/github-falco-action-live-mode.png)
 
 ```yaml
+name: Falco Live Monitoring
+on:
+  workflow_dispatch:
+
+jobs:
+  workload:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Start Falco
+        id: sensor
+        uses: gccloudone-aurora-collab/falco-actions/start@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
+        with:
+          mode: live
+          falco-image: falcosecurity/falco
+          falco-version: '0.45.2'
+          falco-log-level: 'info'
+          falco-priority: 'debug'
+          verbose: 'false'
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Run workload
+        run: echo 'Run your build or tests here'
+
+      - name: Stop Falco
+        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/falco-actions/stop@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
+        with:
+          mode: live
+```
+
+### Analyze mode
+
+Sysdig records system activity on the monitored runner. Stop uploads the capture and executable hashes. A separate job downloads the evidence, replays the capture through Falco, extracts additional information with Sysdig and produces a security report.
+
+![Analyze mode architecture](media/github-falco-action-analyze-mode.png)
+
+```yaml
+name: Falco Capture and Analysis
+on:
+  workflow_dispatch:
+
+env:
+  SYSDIG_IMAGE: ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf
+  SYSDIG_VERSION: 'latest'
+  SYSDIG_LOG_LEVEL: 'warning'
+  FALCO_IMAGE: falcosecurity/falco
+  FALCO_VERSION: '0.45.2'
+  FALCO_LOG_LEVEL: 'info'
+  FALCO_PRIORITY: 'debug'
+  SENSOR_VERBOSE: 'false'
+
 jobs:
   capture:
     runs-on: ubuntu-latest
@@ -39,20 +114,34 @@ jobs:
       contents: read
       actions: read
     outputs:
-      image-ref: ${{ steps.sensor.outputs.sysdig-image-ref }}
+      sysdig-image-ref: ${{ steps.sensor.outputs.sysdig-image-ref }}
     steps:
-      - uses: gccloudone-aurora-collab/falco-actions/start@<commit-sha>
+      - name: Start Sysdig
         id: sensor
+        uses: gccloudone-aurora-collab/falco-actions/start@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
         with:
           mode: analyze
-          sysdig-image: ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf
-          sysdig-version: latest # pin a digest in production
-          sysdig-log-level: warning
-      - run: echo 'Your workload here'
-      - uses: gccloudone-aurora-collab/falco-actions/stop@<commit-sha>
+          sysdig-image: ${{ env.SYSDIG_IMAGE }}
+          sysdig-version: ${{ env.SYSDIG_VERSION }}
+          sysdig-log-level: ${{ env.SYSDIG_LOG_LEVEL }}
+          verbose: ${{ env.SENSOR_VERBOSE }}
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Run workload
+        run: echo 'Run your build or tests here'
+
+      - name: Stop Sysdig
         if: ${{ always() && steps.sensor.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/falco-actions/stop@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
         with:
           mode: analyze
+          sysdig-log-level: ${{ env.SYSDIG_LOG_LEVEL }}
+          verbose: ${{ env.SENSOR_VERBOSE }}
+
   analyze:
     needs: capture
     runs-on: ubuntu-latest
@@ -60,291 +149,204 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: gccloudone-aurora-collab/falco-actions/analyze@<commit-sha>
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          sysdig-image-ref: ${{ needs.capture.outputs.image-ref }}
-          falco-log-level: info
-          falco-priority: debug
+          persist-credentials: false
+
+      - name: Analyze capture
+        uses: gccloudone-aurora-collab/falco-actions/analyze@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
+        with:
+          sysdig-image-ref: ${{ needs.capture.outputs.sysdig-image-ref }}
+          sysdig-log-level: ${{ env.SYSDIG_LOG_LEVEL }}
+          falco-image: ${{ env.FALCO_IMAGE }}
+          falco-version: ${{ env.FALCO_VERSION }}
+          falco-log-level: ${{ env.FALCO_LOG_LEVEL }}
+          falco-priority: ${{ env.FALCO_PRIORITY }}
+          extract-written-files: 'true'
+          extract-hashes: 'true'
+          extract-chisels: 'true'
+          verbose: ${{ env.SENSOR_VERBOSE }}
 ```
 
-If supplying custom rules or filters, check out the repository before using
-that action in each job. For failed workloads that still need analysis, use
-an explicit downstream `if: always()` policy with artifact availability checks.
-`verbose` controls action diagnostics, `sysdig-log-level` and `falco-log-level`
-control engine diagnostics, and `falco-priority` controls the minimum rule
-severity. Increasing diagnostic verbosity can disclose captured details.
-Capture artifacts may contain sensitive process and network data. Executable
-hashes are post-capture hashes of files present on the original runner, not
-proof of the bytes executed at capture time. Never recalculate these on the
-analysis runner. Lua chisels require an image with compatible installed chisels.
-The existing fixed artifact names and `/tmp` paths assume one sensor per runner
-and one capture per workflow; multi-capture isolation is not included here.
+The Stop action runs even if the workload fails, provided Start succeeded. The analysis job in this example runs only after the capture job succeeds. To analyze failed workloads, implement an explicit downstream condition and verify that capture artifacts are available.
 
-[![Falco Ecosystem Repository](https://raw.githubusercontent.com/falcosecurity/evolution/refs/heads/main/repos/badges/falco-ecosystem-blue.svg)](https://github.com/falcosecurity/evolution/blob/main/REPOSITORIES.md#ecosystem-scope) [![Standbox](https://img.shields.io/badge/status-sandbox-orange?style=for-the-badge)](https://github.com/falcosecurity/evolution/blob/main/REPOSITORIES.md#sandbox)
-![licence](https://img.shields.io/github/license/falcosecurity/falco-actions?style=for-the-badge)
-[![Last Release](https://img.shields.io/github/v/release/falcosecurity/falco-actions?style=for-the-badge)](https://github.com/falcosecurity/falco-actions/releases/latest)
+## Configuration reference
 
-Run [Falco](https://github.com/falcosecurity/falco) in GitHub Actions to detect suspicious behavior in your CI/CD workflows. 
+All inputs are optional. Supply boolean-style values as strings (`'true'` or `'false'`). An explicitly empty value does not necessarily fall back to the action default.
 
-These GitHub Actions can be used to monitor your GitHub runner and detect Software Supply Chain attacks thanks to ad-hoc Falco rules specific to this use case.
+| Input | Start | Stop | Analyze | Default / behavior |
+| --- | :---: | :---: | :---: | --- |
+| `mode` | Yes | Yes | — | `live`; use `analyze` for Sysdig capture |
+| `sysdig-image` | Yes | Yes | Yes | `ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf`; Stop inherits capture unless overridden |
+| `sysdig-version` | Yes | Yes | Yes | `latest`; Stop inherits capture unless overridden |
+| `sysdig-image-ref` | Output | — | Yes | Empty; full immutable reference overrides Analyze image/version |
+| `sysdig-log-level` | Yes | Yes | Yes | `warning`; see logging limitations below |
+| `falco-image` | Yes | — | Yes | `falcosecurity/falco` |
+| `falco-version` | Yes | — | Yes | `0.45.2` |
+| `falco-log-level` | Yes | — | Yes | `info` |
+| `falco-priority` | Yes | — | Yes | `debug` |
+| `cicd-rules` | Yes | — | Yes | `true`; bundled CI/CD rules |
+| `custom-rule-file` | Yes | — | Yes | Empty; custom Falco rule file |
+| `config-file` | Yes | — | — | `src/syscall_ignore.config`; capture filtering |
+| `filters-config` | — | — | Yes | `src/filters.config`; report extraction filters |
+| `verbose` | Yes | Yes | Yes | `false`; action diagnostics |
 
-The repository is home of three GitHub Actions, namely `start`, `stop` and `analyze`. We currently support two modes of operation:
+Start uses Falco-specific inputs only in live mode and Sysdig-specific inputs only in analyze mode. Falco rule files are evaluated in live mode or during offline analysis, not during Sysdig capture. See the [Start](start/action.yaml), [Stop](stop/action.yaml) and [Analyze](analyze/action.yaml) definitions for authoritative defaults.
 
-- live mode
-- analyze mode
+### Container images and versioning
 
-Let's delve into their details.
-
-> Note: we recommend users to always pin the dependencies of these GitHub Actions to ensure the use of an immutable release
-
-
-## Live mode
-
-Live mode is meant to protect a single job at runtime. To use this mode, only the `start` and `stop` actions are required. 
-
-<img src="media/github-falco-action-live-mode.png">
-
-The `start` action will be responsible of starting `Falco` in a Docker container using its `modern_ebpf` probe. 
-In turn, the `stop` action will stop the container, and a summary of triggered Falco rules will be printed in the job summary. 
-
-> Note: The `actions: read` permission is used to contact a Github endpoint to perform a best-effort correlation of Falco events to the job's step. In this way, users can better understand where the problem occurred and try to remediate faster.
-
-### Example
+Image inputs accept a repository **without** a tag or digest. Version inputs accept a tag or a complete `sha256:` digest.
 
 ```yaml
-jobs:
-  foo:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-    - name: Start Falco
-      uses: falcosecurity/falco-actions/start@<commit-sha>
-      with:
-        mode: live
-        falco-version: '0.39.0'
-        verbose: true
-        
-    # ...
-    # Your steps here
-    # ...
-
-    - name: Stop Falco
-      uses: falcosecurity/falco-actions/stop@<commit-sha>
-      with:
-        mode: live
-        verbose: true
+with:
+  sysdig-image: ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf
+  sysdig-version: 'latest'
+  falco-image: falcosecurity/falco
+  falco-version: '0.45.2'
 ```
 
-### Start action
+To pin a container digest, replace the relevant version with `sha256:` followed by the actual 64-character hexadecimal digest. Use a verified digest for production deployments.
 
-Start action accept the following inputs: 
+Start resolves a mutable Sysdig tag to an immutable image reference and exposes it as the `sysdig-image-ref` output. Stop uses the capture container's image; any explicit Stop image/version override must resolve to the same image ID. Pass the Start output to Analyze to reuse that exact image during extraction. Without this handoff, Analyze resolves its own configured image and warns if the recorded capture metadata differs.
 
-| Input            | Description                                      | Type    | Required | Default                     |
-|------------------|--------------------------------------------------|---------|----------|-----------------------------|
-| `mode`           | Start action with a mode. Can be live or analyze | choice  | false    | live                      |
-| `falco-version`  | Falco version to use                             | string  | false    | latest                      |
-| `config-file`    | Start action with a config file (analyze mode only) | string  | false    | src/syscall_ignore.config   |
-| `custom-rule-file` | Custom rule file                               | string  | false    | (empty)                     |
-| `verbose`        | Enable verbose logs                              | boolean | false    | false                       |
+Alternate images must provide compatible `sysdig` or `falco` executables on `PATH`, support the required engine and output formats, and contain compatible Lua chisels if enabled.
 
+### Logging and rule severity
 
-#### Config file - syscall filtering
-Captures can become very big and complex to manage. To address this, applying syscall filters helps keep captures manageable while retaining all the necessary information to assess activity in our workflows. 
+| Input | Accepted values | Controls |
+| --- | --- | --- |
+| `sysdig-log-level` | `trace`, `debug`, `info`, `warning`, `error`, `critical` | Sysdig diagnostic messages during capture and applicable replay operations |
+| `falco-log-level` | `emergency`, `alert`, `critical`, `error`, `warning`, `notice`, `info`, `debug` | Falco engine diagnostics |
+| `falco-priority` | Same as Falco log levels | Minimum rule severity included in detection |
+| `verbose` | `true`, `false` | Composite action diagnostics |
 
-By default, the action will drop the following syscalls specified in the `syscall_ignore.config` file.
+For normal use, `sysdig-log-level: 'warning'`, `falco-log-level: 'info'` (or `'warning'` for quieter operation), `falco-priority: 'debug'` and `verbose: 'false'` are useful defaults. Raising Falco's minimum priority suppresses lower-priority findings; raising its diagnostic log level does not.
+
+**Replay limitation:** Sysdig can emit diagnostic messages to stdout when `--log-level` is supplied. Explicit logging is therefore omitted from JSON filter replay to avoid corrupting structured output. Chisel replay currently retains the configured log level. See [the replay helper](common/run_sysdig.sh).
+
+## Rules and filters
+
+### Falco security rules
+
+The actions load the standard Falco rules from the selected image and, by default, the bundled [CI/CD rules](rules/falco_cicd_rules.yaml). To load your own rule file, configure Start in live mode or Analyze in analyze mode:
 
 ```yaml
+with:
+  custom-rule-file: '.github/falco/rules/custom_rules.yaml'
+  cicd-rules: 'false'
+```
+
+Set `cicd-rules: 'false'` when your custom rules replace or duplicate the bundled CI/CD rules. This setting does not disable the upstream standard rules. Check out the repository before the action that loads the custom file, and make sure the rule definitions support the selected Falco engine version.
+
+### Capture filtering
+
+The Start action in analyze mode uses [syscall_ignore.config](start/src/syscall_ignore.config) to exclude noisy event types from the capture. A custom JSON file can be supplied using `config-file`:
+
+```json
 {
-    "ignore_syscalls": [
-        "switch",
-        "rt_sigprocmask",
-        "clock_gettime",
-        "rt_sigaction",
-        "waitid",
-        "getpid",
-        "clock_getres",
-        "mprotect",
-        "gettimeofday",
-        "close",
-        "time",
-        "getdents64",
-        "clock_nanosleep"
-    ]
+  "ignore_syscalls": ["switch", "clock_gettime", "getpid"]
 }
 ```
-By passing a custom file to the action, it's possible to override the syscall filtered by default and apply custom filters.
 
-> Note: currently only syscall filters are supported on the capture level. More specific filters can be applied using Falco conditions in the analyze action.
+This is an illustrative filter, not the full default list. Filtering reduces capture volume but removes evidence before analysis. Exclude syscalls carefully; events dropped at capture time cannot be recovered during replay.
 
-### Stop action
+### Report filtering
 
-Stop action accept the following inputs: 
+Analyze supports extraction filters for outbound connections, written files and processes. See [filters.config](analyze/src/filters.config) for the default exceptions. Use `filters-config` to specify an alternative JSON file:
 
-| Input            | Description                                      | Type    | Required | Default                     |
-|------------------|--------------------------------------------------|---------|----------|-----------------------------|
-| `mode`           | Start action with a mode. Can be live or analyze | choice  | false    | live                      |
-| `verbose`        | Enable verbose logs                              | boolean | false    | false                       |
-
-## Analyze mode
-
-Analyze mode is meant to offer a more detailed report. 
-
-<img src="media/github-falco-action-analyze-mode.png">
-
-To achieve this, a `scap` file is generated via a [Sysdig OS](https://github.com/draios/sysdig) container, which is started and stopped using the `start` and `stop` actions, respectively. The capture file is then uploaded as an artifact and passed to a subsequent `analyze` job, that uses the `analyze` action. The latter may use additional secrets we want to keep separate from the job we are protecting and integrate with external services to provide more relevant security information, such as OpenAI, VirusTotal, and more. 
-The final report will (configurably) contain:
-- Falco rules triggered during steps' execution. 
-- Contacted IPs
-- Contacted DNS domains
-- SHA256 hash of spawned executables
-- Spawned container images
-- Written files
-- A summary of the report generated with OpenAI
-- Reputation of Contacted IPs
-- Reputation of SHA256 hashes
-
-
-### Example
-
-```yaml
-jobs:
-  foo:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-    - name: Start Falco
-      uses: falcosecurity/falco-actions/start@<commit-sha>
-      with:
-        mode: analyze
-        
-    # ...
-    # Your steps here
-    # ...
-
-    - name: Stop Falco
-      uses: falcosecurity/falco-actions/stop@<commit-sha>
-      with:
-        mode: analyze
-  
-  analyze-foo:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-    - name: Analyze
-      uses: falcosecurity/falco-actions/analyze@<commit-sha>
-      with:
-        falco-version: '0.39.0'
-```
-### Analyze Action
-
-Analyze action currently accepts the following config inputs:
-
-| Input                 | Description                                | Type    | Required | Default             |
-|-----------------------|--------------------------------------------|---------|----------|---------------------|
-| `custom-rule-file`    | Custom rule file                           | string  | false    | (empty)             |
-| `falco-version`       | Falco version to use                       | string  | false    | latest              |
-| `filters-config`      | Filter configuration file                  | string  | false    | src/filters.config  |
-
-#### Config file - filtering and exceptions
-Filters and exceptions can be applied to the report to create tailored insights, reduce false positives, and highlight critical information. Since Falco runs under the hood, you can easily leverage Falco conditions to add exceptions and filters.
-
-We currently accept filters on:
-- outbound_connections
-- written_files
-- processes
-
-By default, this action applies exceptions specified in the `filters.config` file. You can override default filters by providing a custom file to the action.
-
-#### Example
-
-```yaml
-
+```json
 {
   "outbound_connections": [
-    {
-      "description": "Filter for connection from pythonist ",
-      "condition": "proc.name in (pythonist, dragent)"
-    }
+    {"description": "Exclude known process", "condition": "proc.name = example-agent"}
   ],
-  "written_files": [
-    {
-      "description": "Filter for file writes to github runner",
-      "condition": "fd.name startswith '/home/runner/runners/' and proc.exepath endswith '/bin/Runner.Worker' and proc.pexepath endswith '/bin/Runner.Listener'"
-    }
-  ],
-  "processes": [
-    {
-      "description": "Whitelisting noisy process names.",
-      "condition": "proc.name in (sysdig, systemd-logind, systemd-network, systemd-resolve, systemd-udevd, linux-bench, journalctl, systemd-journal, systemd-cgroups)"
-    }
-  ]
+  "written_files": [],
+  "processes": []
 }
 ```
 
-### Report Customization
-The report produced by analyze action can be customized using the following inputs:
+These filters customize extracted evidence; Falco detection rules are configured separately. Check out any custom configuration file before the relevant action runs.
 
-| Input                 | Description              | Type    | Required | Default |
-|------------------------|--------------------------|---------|---------|----------|
-| `extract-connections`  | Extract connections      | boolean | false    | true    |
-| `extract-processes`    | Extract processes        | boolean | false    | true    |
-| `extract-dns`          | Extract DNS              | boolean | false    | true    |
-| `extract-containers`   | Extract containers       | boolean | false    | true    |
-| `extract-written-files`| Extract written files    | boolean | false   | false    |
-| `extract-chisels`      | Extract chisels          | boolean | false   | false    |
-| `extract-hashes`       | Extract hashes           | boolean | false   | false    |
+## Evidence and reporting
 
+Analyze produces a Markdown security report in the GitHub Actions job summary. On pull-request runs with findings, it also attempts to post a compact rule-count summary as a PR comment. Posting requires appropriate `pull-requests: write` or `issues: write` permissions, subject to repository policy; failed comment delivery is non-fatal. Read-only analysis is sufficient when PR comments are not required.
 
-### External Dependencies 
-Analyze mode currently supports two main external dependencies:
-- OpenAI - Using OpenAI you can generate an understanble summary report and customise it on your needs.
-- VirusTotal - Using VirusTotal you can get the reputation of IPs and Hashes found during the run
+### Evidence extraction
 
-Analyze action currently accepts the following inputs for external dependencies:
+| Analyze input | Evidence | Default |
+| --- | --- | --- |
+| `extract-connections` | Outbound connections and contacted IPs | `true` |
+| `extract-processes` | Spawned processes | `true` |
+| `extract-dns` | DNS domains observed in the capture | `true` |
+| `extract-containers` | Container images | `true` |
+| `extract-written-files` | Files written during the workload | `false` |
+| `extract-chisels` | Lua chisel-based summaries | `false` |
+| `extract-hashes` | SHA-256 hashes collected by Stop | `false` |
 
-| Input                 | Description              | Type    | Required |  Default |
-|------------------------|--------------------------|---------|---------|----------|
-| `openai-model`        | OpenAI model to use for summary            | string  | false    | gpt-3.5-turbo       |
-| `openai-user-prompt`  | Message to send to OpenAI                  | string  | false    | (empty)             |
+### Capture artifacts
 
-#### Example
-```yaml
-    steps:
-    - name: Analyze
-      uses: falcosecurity/falco-actions/analyze@<commit-sha>
-      with:
-        falco-version: '0.39.0'
-        openai-user-prompt: "Pls add remediation steps"
-        openai-model: "gpt-3.5-turbo"
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        VT_API_KEY: ${{ secrets.VT_API_KEY }}
+| Artifact | Contents |
+| --- | --- |
+| `capture` | `capture.scap` and `capture-metadata.json` (image reference, capture configuration and kernel information) |
+| `hashes` | `hashes.txt`, containing executable hashes collected on the original runner |
+
+Executable hashes are collected after capture and represent files still present on the original runner. They are not proof of the exact executable bytes observed at execution time. Do not recalculate these hashes on the analysis runner.
+
+The current implementation uses fixed artifact names, container names and `/tmp` paths. It assumes one capture per workflow and one sensor per runner. Multi-capture isolation is not implemented.
+
+### Optional external integrations
+
+The Analyze action supports the following opt-in integrations:
+
+| Integration | Environment variable | Purpose |
+| --- | --- | --- |
+| OpenAI | `OPENAI_API_KEY` | Generate a summary of the report |
+| VirusTotal | `VT_API_KEY` | Enrich contacted IPs and executable hashes with reputation data |
+
+OpenAI also accepts the inputs `openai-model` (default `gpt-3.5-turbo`) and `openai-user-prompt` (default empty). Select a model supported by your account if using this integration. Supply API keys through secrets in the analysis job, not in the monitored workload.
+
+These services may receive sensitive report contents, IPs or hashes. Enable them only where authorized by your organization's data handling policies.
+
+## Security considerations
+
+- Pin composite actions to reviewed commit SHAs and container images to verified digests in production. A mutable tag such as `latest` can change between runs.
+- Use only trusted container sources. Capture and live detection run privileged on the host; do not derive privileged image configuration from untrusted pull-request content.
+- Offline Sysdig extraction runs without elevated container privileges, with networking disabled and a read-only capture mount. This is not a general-purpose security sandbox for arbitrary untrusted evidence.
+- Treat capture metadata as evidence, not as executable image configuration. The digest handoff supports consistency but is not an independent integrity attestation for a compromised runner.
+- Capture artifacts and reports may contain sensitive process arguments, file paths, network activity and other operational information. Restrict artifact access, retention and verbose logs accordingly.
+- An isolated analysis job reduces exposure of analysis credentials to the workload, but does not prove the capture is untampered or guarantee detection of every malicious action.
+- Keep workflow permissions minimal and use `persist-credentials: false` on checkout when Git credentials are not needed later.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| `Initialization issues during scap_init` | Runner kernel, BTF/eBPF support, privileges and Falco/Sysdig version. Avoid legacy Falco 0.39.x for the newer runner kernels. |
+| `manifest unknown` | Verify the repository and version together. Use `falcosecurity/falco`, not the legacy `falcosecurity/falco-no-driver`, for modern Falco releases. |
+| `Invalid Falco log level or priority` | Check both inputs for missing variables, empty strings or unsupported values. |
+| `Sensor exited before capture was stopped` | Review sensor initialization logs; a running container alone does not prove engine readiness. |
+| `jq: parse error` during extraction | Check whether Sysdig diagnostic messages or other non-JSON text entered the extraction stream. |
+| Custom rule file not found | Check out the repository in the job where the rule is loaded and verify its path. |
+| PR comment not posted | Review token permissions and repository policy. Inspect the job summary for the analysis report. |
+
+## Development and testing
+
+The repository includes local composite-action regression workflows under [`.github/workflows`](.github/workflows), covering live mode, capture/replay, configuration, custom rules and reporting. Run the [container configuration workflow](.github/workflows/test-container-configuration.yaml) when changing image sources, versions or logging behavior. The workflow exercises both supported Ubuntu runner labels and passes the resolved capture image reference to Analyze.
+
+For local shell validation:
+
+```bash
+bash test/test-resolve-image.sh
+bash -n common/resolve_image.sh
+bash -n common/run_sysdig.sh
 ```
 
-## Join the Community
+See [sysdig-modern-bpf](https://github.com/gccloudone-aurora-collab/sysdig-modern-bpf) for the custom capture image's build and release process. Falco is consumed from the official distribution rather than rebuilt in this repository.
 
-To get involved with The Falco Project, please visit [the community repository](https://github.com/falcosecurity/community) to find out more.
+## Upstream and license
 
-How to reach out?
+This project builds on the work of the [Falco community](https://github.com/falcosecurity/community) and the original [Falco Actions](https://github.com/falcosecurity/falco-actions) project. Falco and Sysdig are independently maintained open source projects.
 
- - Join the [#falco](https://kubernetes.slack.com/messages/falco) channel on the [Kubernetes Slack](https://slack.k8s.io)
- - [Join the Falco mailing list](https://lists.cncf.io/g/cncf-falco-dev)
+For upstream vulnerabilities, follow the [Falco security disclosure process](https://github.com/falcosecurity/.github/blob/master/SECURITY.md). For downstream-specific vulnerabilities, use the repository's private vulnerability reporting mechanism where available or contact its maintainers privately.
 
-## Reporting security vulnerabilities
-
-Please report security vulnerabilities following the community process documented [here](https://github.com/falcosecurity/.github/blob/master/SECURITY.md).
-
-## License Terms
-
-This project is licensed to you under the [Apache 2.0](./LICENSE) open source license.
-
-
-
-
+Licensed under the [Apache License 2.0](LICENSE).
