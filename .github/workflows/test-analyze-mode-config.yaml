@@ -52,5 +52,4 @@ jobs:
       with:
         cicd-rules: false
         custom-rule-file: '${{ github.workspace }}/rules/falco_cicd_rules.yaml'
-        falco-version: '0.39.0'
         filters-config: '${{ github.workspace }}/test/config-files/filters_test.config'

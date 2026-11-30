@@ -55,7 +55,6 @@ jobs:
     - name: Analyze
       uses: ./analyze
       with:
-        falco-version: '0.39.0'
         openai-user-prompt: "Pls add remediation steps"
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

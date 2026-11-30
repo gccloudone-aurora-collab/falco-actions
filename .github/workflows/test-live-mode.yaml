@@ -19,7 +19,7 @@ jobs:
       uses: ./start
       with:
         mode: live
-        falco-version: '0.39.0'
+        falco-version: '0.45.2'
         verbose: true
         
     - name: Checkout
@@ -56,7 +56,7 @@ jobs:
       with:
         cicd-rules: false
         mode: live
-        falco-version: '0.39.0'
+        falco-version: '0.45.2'
         custom-rule-file: '${{ github.workspace }}/rules/falco_cicd_rules.yaml'
         verbose: true
 
