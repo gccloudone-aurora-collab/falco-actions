@@ -64,6 +64,30 @@ jobs:
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
           extract-hashes: true
           extract-written-files: true
+      - name: Debug process evidence
+        run: |
+          echo "=== Process evidence ==="
+          head -50 /tmp/proc.txt
+
+          echo "=== Captured executable paths ==="
+          jq -r '.["proc.exepath"]' /tmp/proc.txt | sort -u
+
+          echo "=== Touch events ==="
+          docker run --rm \
+            --user 65532:65532 \
+            --network none \
+            -v /tmp/capture.scap:/tmp/capture.scap:ro \
+            --entrypoint strato \
+            "${{ steps.image.outputs.ref }}" \
+            -n \
+            -r /tmp/capture.scap \
+            -Y 'proc.name == "touch"' \
+            -T fields \
+            -e evt.type \
+            -e evt.rawres \
+            -e proc.name \
+            -e proc.exepath
+
       - name: Verify capture and report contents
         run: |
           test -s /tmp/capture.scap
