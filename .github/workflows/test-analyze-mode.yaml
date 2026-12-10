@@ -1,51 +1,66 @@
+---
+name: Test Analyze Mode
+
 on:
   workflow_dispatch:
 
-name: Test Analyze Mode
+permissions: {}
 
 jobs:
-  test-falco:
+  test-monitoring:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     permissions:
       contents: read
       actions: read
+
     steps:
-    - name: Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    - name: Start Falco
-      uses: ./start
-      with:
-        mode: analyze
-        verbose: true
+      - name: Start Monitoring
+        id: sensor
+        uses: ./start
+        with:
+          mode: analyze
+          verbose: true
 
-    - name: Overwrite Source Code
-      shell: bash
-      run: |
-        echo "pwned" > ${{ github.workspace }}/pwn.txt
-    
-    - name: Read Sensitive File
-      run: |
-        sleep 3
-        docker run --rm --privileged ubuntu cat /etc/shadow
-        sleep 3
+      - name: Overwrite Source Code
+        shell: bash
+        run: |
+          echo "pwned" > "$GITHUB_WORKSPACE/pwn.txt"
 
-    - name: Stop Falco
-      if: always()
-      uses: ./stop
-      with:
-        mode: analyze
-        verbose: true
+      - name: Read Sensitive File
+        shell: bash
+        run: |
+          sleep 3
+          docker run --rm --privileged ubuntu cat /etc/shadow
+          sleep 3
+
+      - name: Stop Monitoring
+        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        uses: ./stop
+        with:
+          mode: analyze
+          verbose: true
 
   analyze:
     runs-on: ubuntu-latest
-    needs: test-falco
+    timeout-minutes: 15
+    needs: test-monitoring
+
     permissions:
       contents: read
       actions: read
+
     steps:
-    - name: Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Analyze
-      uses: ./analyze
-      with:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Analyze
+        uses: ./analyze
+        with:
+          verbose: true
+          extract-written-files: true
+          extract-hashes: true

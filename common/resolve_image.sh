@@ -35,10 +35,28 @@ validate_mode() {
   case "$1" in live|analyze) ;; *) echo '::error::mode must be live or analyze' >&2; return 1;; esac
 }
 
-validate_sysdig_log_level() {
-  case "$1" in trace|debug|info|warning|error|critical) ;; *) echo '::error::Invalid Sysdig log level' >&2; return 1;; esac
+# Strato and dumpcalls use Wireshark diagnostic levels, sent to stderr.
+validate_capture_log_level() {
+  case "$1" in noisy|debug|info|message|warning|critical|error) ;; *) echo '::error::Invalid capture log level' >&2; return 1;; esac
 }
 
-validate_falco_level() {
-  case "$1" in emergency|alert|critical|error|warning|notice|info|debug) ;; *) echo '::error::Invalid Falco log level or priority' >&2; return 1;; esac
+resolve_capture_image() {
+  local ref=$1 repository=$2 version=$3
+
+  if [[ -n "$ref" ]]; then
+    [[ "$ref" == *@sha256:* ]] || {
+      echo '::error::Expected an immutable capture-image-ref' >&2
+      return 1
+    }
+
+    ref=$(resolve_image "${ref%@*}" "${ref##*@}") || return 1
+  else
+    ref=$(resolve_image "$repository" "$version") || return 1
+  fi
+
+  pin_image "$ref"
+}
+
+validate_detector_level() {
+  case "$1" in emergency|alert|critical|error|warning|notice|info|debug) ;; *) echo '::error::Invalid detector log level or priority' >&2; return 1;; esac
 }

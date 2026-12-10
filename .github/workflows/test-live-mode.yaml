@@ -7,7 +7,7 @@ on:
 name: Test Live Mode
 
 jobs:
-  test-falco-live:
+  test-monitoring-live:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -15,11 +15,11 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Start Falco
+    - name: Start monitoring
       uses: ./start
       with:
         mode: live
-        falco-version: '0.45.2'
+        detector-version: '0.45.2'
         verbose: true
         
     - name: Checkout
@@ -36,14 +36,14 @@ jobs:
         id
         groups
 
-    - name: Stop Falco
+    - name: Stop monitoring
       if: always()
       uses: ./stop
       with:
         mode: live
         verbose: true
   
-  test-falco-live-custom-rule:
+  test-monitoring-live-custom-rule:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -51,13 +51,13 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Start Falco
+    - name: Start monitoring
       uses: ./start
       with:
         cicd-rules: false
         mode: live
-        falco-version: '0.45.2'
-        custom-rule-file: '${{ github.workspace }}/rules/falco_cicd_rules.yaml'
+        detector-version: '0.45.2'
+        custom-rule-file: '${{ github.workspace }}/rules/cicd_rules.yaml'
         verbose: true
 
     - name: Checkout
@@ -70,7 +70,7 @@ jobs:
         echo "pwned" > ${{ github.workspace }}/pwn.txt
         sleep 3
 
-    - name: Stop Falco
+    - name: Stop monitoring
       if: always()
       uses: ./stop
       with:

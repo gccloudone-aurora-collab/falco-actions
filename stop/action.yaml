@@ -1,18 +1,18 @@
-name: 'Falco Action Stop'
-description: 'Run Falco in a GitHub Action'
+name: 'Monitoring Stop'
+description: 'Monitor a GitHub Actions runner'
 author: 'The Falco Authors'
 inputs:
   mode:
     description: 'Stop action with a mode. Can be live or analyze'
     default: 'live'
-  sysdig-image:
-    description: 'Optional Sysdig repository; defaults to the capture container image'
+  capture-image:
+    description: 'Optional capture repository; defaults to the capture container image'
     default: ''
-  sysdig-version:
-    description: 'Optional Sysdig tag or digest; defaults to the capture container image'
+  capture-version:
+    description: 'Optional capture tag or digest; defaults to the capture container image'
     default: ''
-  sysdig-log-level:
-    description: 'Sysdig diagnostic log level during extraction'
+  capture-log-level:
+    description: 'Capture diagnostic log level during extraction'
     default: 'warning'
   verbose:
     description: 'Enable verbose logs'
@@ -28,20 +28,20 @@ runs:
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
       validate_mode "$MODE"
-  - name: Stop Falco or Sysdig containers
+  - name: Stop sensor container
     id: stop_sensor
     shell: bash
     env:
       MODE: ${{ inputs.mode }}
       VERBOSE: ${{ inputs.verbose }}
-      SYSDIG_IMAGE: ${{ inputs.sysdig-image }}
-      SYSDIG_VERSION: ${{ inputs.sysdig-version }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      CAPTURE_IMAGE: ${{ inputs.capture-image }}
+      CAPTURE_VERSION: ${{ inputs.capture-version }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
       ACTION_PATH: ${{ github.action_path }}
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
-      name=falco
-      [[ "$MODE" != analyze ]] || name=sysdig
+      name=detector
+      [[ "$MODE" != analyze ]] || name=capture
       if ! docker inspect "$name" >/dev/null 2>&1; then
         echo "::error::Expected sensor container $name was not found"
         exit 1
@@ -55,7 +55,7 @@ runs:
         echo "::error::Sensor exited before capture was stopped"
         exit 1
       fi
-      docker stop --time 30 "$name"
+      docker stop --timeout 30 "$name"
       status=$(docker inspect -f '{{.State.ExitCode}}' "$name")
       if [[ "$VERBOSE" == true || "$status" != 0 ]]; then
         docker logs "$name" || true
@@ -66,10 +66,19 @@ runs:
         exit 1
       fi
       if [[ "$MODE" == analyze ]]; then
+        if [[ "$status" != 0 ]]; then
+          echo "::error::Capture did not shut down gracefully"
+          exit 1
+        fi
+
         test -s /tmp/capture.scap
-        if [[ -n "$SYSDIG_IMAGE" || -n "$SYSDIG_VERSION" ]]; then
-          repository=${SYSDIG_IMAGE:-${image_ref%@*}}
-          version=${SYSDIG_VERSION:-${image_ref##*@}}
+
+        sudo chown "$(id -u):$(id -g)" /tmp/capture.scap
+        chmod 644 /tmp/capture.scap
+
+        if [[ -n "$CAPTURE_IMAGE" || -n "$CAPTURE_VERSION" ]]; then
+          repository=${CAPTURE_IMAGE:-${image_ref%@*}}
+          version=${CAPTURE_VERSION:-${image_ref##*@}}
           requested=$(resolve_image "$repository" "$version")
           requested=$(pin_image "$requested")
           [[ "$(docker image inspect -f '{{.Id}}' "$requested")" == "$image_id" ]] || {
@@ -78,7 +87,7 @@ runs:
         fi
         echo "image-ref=$image_ref" >> "$GITHUB_OUTPUT"
       fi
-  
+
   - name: Retrieve Job Info using GitHub API
     shell: bash
     if: ${{ inputs.mode == 'live' }}
@@ -93,9 +102,9 @@ runs:
       curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" \
         -H "Accept: application/vnd.github.v3+json" \
         https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs > jobs.json
-      
+
       cat jobs.json
-      
+
       # Parse JSON and retrieve step info with timestamps
       echo "Job details:"
       jq -c '.jobs[] | {job_id: .id, job_name: .name, steps: .steps[] | {name: .name, started_at: .started_at, completed_at: .completed_at, status: .status}}' jobs.json > steps.json
@@ -122,17 +131,17 @@ runs:
 
       python3 -m pip install -r $ACTION_PATH/../common/requirements.txt
       ls -al /tmp
-      # Falco events
-      if [[ -s /tmp/falco_events.json ]]; then
+      # Detection events
+      if [[ -s /tmp/detection_events.json ]]; then
         echo "Printing triggered rules in Job summary"
         echo "# Report Details" >> /tmp/report_output.md
-        echo "## Falco Events" >> /tmp/report_output.md
-        content=$(python3 $ACTION_PATH/../common/falco_events_to_md.py /tmp/falco_events.json /tmp/steps.json)
+        echo "## Detection Events" >> /tmp/report_output.md
+        content=$(python3 $ACTION_PATH/../common/events_to_md.py /tmp/detection_events.json /tmp/steps.json)
         echo "$content" >> /tmp/report_output.md
         cat /tmp/report_output.md
         cat /tmp/report_output.md >> $GITHUB_STEP_SUMMARY
       fi
-  
+
   - name: Upload Capture for Analyze mode
     if: ${{ inputs.mode == 'analyze' }}
     uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -149,15 +158,15 @@ runs:
     env:
       VERBOSE: ${{ inputs.verbose }}
       ACTION_PATH: ${{ github.action_path }}
-      SYSDIG_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
-    run: |      
+      CAPTURE_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+    run: |
       if [[ "${VERBOSE}" == "true" ]]; then
         set -x
       fi
-      PROC_FILTER="evt.type in (execve, execveat) and evt.dir=< and evt.arg.res=0"
-      PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.pname,%proc.pexepath,%user.name"
-      $ACTION_PATH/../common/run_sysdig.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
+      PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
+      PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
+      $ACTION_PATH/../common/extract_evidence.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
       cat /tmp/proc.txt | jq '."proc.exepath"' | tr -d "\"" | while read -r file; do
         if [ -f "$file" ]; then
             line=$(sha256sum "$file")
@@ -166,7 +175,7 @@ runs:
             echo "{ \"sha256\": \"$sha\", \"filename\": \"$file\" }"
         else
             echo "Warning: File $file does not exist anymore when extracting its SHA256 hash" >&2
-        fi 
+        fi
       done > /tmp/hashes.txt
 
       sort -u -o /tmp/hashes.txt /tmp/hashes.txt

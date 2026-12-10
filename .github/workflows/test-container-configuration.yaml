@@ -12,49 +12,98 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: bash test/test-resolve-image.sh
-      - run: bash -n common/run_sysdig.sh && bash -n common/resolve_image.sh
-  capture:
+      - run: bash -n common/extract_evidence.sh && bash -n common/resolve_image.sh
+      - run: python3 -m unittest discover -s test -p 'test_*.py'
+  capture-and-analyze:
     runs-on: ubuntu-latest
-    outputs:
-      image-ref: ${{ steps.sensor.outputs.sysdig-image-ref }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Pull published capture container
+        id: image
+        env:
+          CAPTURE_IMAGE: ghcr.io/gccloudone-aurora-collab/strato-core
+          CAPTURE_VERSION: 'latest'
+        run: |
+          set -euo pipefail
+
+          source common/resolve_image.sh
+
+          ref=$(resolve_image "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
+          ref=$(pin_image "$ref")
+
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+          docker run --rm \
+            --user 65532:65532 \
+            "$ref" --version
+
+          docker run --rm \
+            --user 65532:65532 \
+            "$ref" -G fields > /tmp/capture-fields.tsv
+
+          grep -F 'proc.exepath' /tmp/capture-fields.tsv
+          grep -F 'evt.type' /tmp/capture-fields.tsv
+          grep -F 'evt.rawres' /tmp/capture-fields.tsv
       - uses: ./start
         id: sensor
         with:
           mode: analyze
-          sysdig-image: ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf
-          sysdig-version: latest
-          sysdig-log-level: warning
-      - run: |
-          echo 'capture test'
-          sleep 5
+          capture-image-ref: ${{ steps.image.outputs.ref }}
+      - name: Generate evidence
+        run: |
+          /usr/bin/touch /tmp/capture-workload-evidence
+          /usr/bin/curl -fsS https://example.com/ -o /tmp/capture-workload-response
+          sleep 3
       - uses: ./stop
         if: ${{ always() && steps.sensor.outcome == 'success' }}
         with:
           mode: analyze
-          sysdig-log-level: info
-  analyze:
-    needs: capture
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-latest]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./analyze
         with:
-          sysdig-image-ref: ${{ needs.capture.outputs.image-ref }}
-          sysdig-log-level: warning
-          falco-image: falcosecurity/falco
-          falco-version: 0.45.2
-          falco-log-level: info
-          falco-priority: debug
+          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
           extract-hashes: true
-          extract-chisels: true
           extract-written-files: true
-      - run: test -s /tmp/report_output.md
+      - name: Debug process evidence
+        run: |
+          echo "=== Process evidence ==="
+          head -50 /tmp/proc.txt
+
+          echo "=== Captured executable paths ==="
+          jq -r '.["proc.exepath"]' /tmp/proc.txt | sort -u
+
+          echo "=== Touch events ==="
+          docker run --rm \
+            --user 65532:65532 \
+            --network none \
+            -v /tmp/capture.scap:/tmp/capture.scap:ro \
+            --entrypoint strato \
+            "${{ steps.image.outputs.ref }}" \
+            -n \
+            -r /tmp/capture.scap \
+            -Y 'proc.name == "touch"' \
+            -T fields \
+            -e evt.type \
+            -e evt.rawres \
+            -e proc.name \
+            -e proc.exepath
+
+      - name: Verify capture and report contents
+        run: |
+          set -euo pipefail
+
+          test -s /tmp/capture.scap
+          test -s /tmp/report_output.md
+
+          jq -e '.capture_tool == "dumpcalls" and .capture_engine == "modern_bpf"' \
+            /tmp/capture-metadata.json
+
+          jq -se --arg expected "$(readlink -f /usr/bin/touch)" \
+            'any(.[]; .["proc.name"] == "touch" and .["proc.exepath"] == $expected)' \
+            /tmp/proc.txt
+
+          jq -se 'any(.[]; .["fd.name"] == "/tmp/capture-workload-evidence")' \
+            /tmp/files_written.txt
   live:
     strategy:
       fail-fast: false
@@ -67,9 +116,6 @@ jobs:
         id: sensor
         with:
           mode: live
-          falco-image: falcosecurity/falco
-          falco-log-level: info
-          falco-priority: debug
       - run: sleep 5
       - uses: ./stop
         if: ${{ always() && steps.sensor.outcome == 'success' }}

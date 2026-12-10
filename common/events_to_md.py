@@ -21,7 +21,7 @@ def get_step_name(fired_at, timeline):
             matching_steps.append(step["step_name"])
     return matching_steps
 
-def falco_timestamp_to_datetime(timestamp):
+def event_timestamp_to_datetime(timestamp):
     # Trim fractional seconds to 6 digits and replace 'Z' with '+00:00'
     index = timestamp.find('.')
     
@@ -83,7 +83,7 @@ def main(file, correlation_file):
             exit(1)
 
         # Append formatted Markdown row
-        fired_at = falco_timestamp_to_datetime(obj["time"])
+        fired_at = event_timestamp_to_datetime(obj["time"])
         rule = obj["rule"]
         out = markdown_escape(obj["output"])
         priority = obj["priority"]

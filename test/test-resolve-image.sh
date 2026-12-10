@@ -10,8 +10,8 @@ if resolve_image 'bad;command' latest; then echo "Unexpected validation success"
 validate_mode live
 validate_mode analyze
 if validate_mode other; then echo "Unexpected validation success" >&2; exit 1; fi
-validate_sysdig_log_level warning
-if validate_sysdig_log_level bogus; then echo "Unexpected validation success" >&2; exit 1; fi
-validate_falco_level debug
-if validate_falco_level trace; then echo "Unexpected validation success" >&2; exit 1; fi
+validate_capture_log_level warning
+if validate_capture_log_level bogus; then echo "Unexpected validation success" >&2; exit 1; fi
+validate_detector_level debug
+if validate_detector_level trace; then echo "Unexpected validation success" >&2; exit 1; fi
 echo 'Image and log validation passed'

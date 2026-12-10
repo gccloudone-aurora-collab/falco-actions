@@ -1,35 +1,36 @@
-name: 'Falco Action Start'
-description: 'Run Falco in a GitHub action'
+name: 'Monitoring Start'
+description: 'Monitor a GitHub Actions runner'
 author: 'The Falco Authors'
 inputs:
   mode:
     description: 'Start action with a mode. Can be live or analyze'
     required: false
     default: 'live'
-  falco-image:
-    description: 'Falco OCI repository (without tag or digest)'
+  detector-image:
+    description: 'Detector OCI repository (without tag or digest)'
     default: 'falcosecurity/falco'
-  falco-log-level:
-    description: 'Falco internal diagnostic log level'
+  detector-log-level:
+    description: 'Detector diagnostic log level'
     default: 'info'
-  falco-priority:
-    description: 'Minimum Falco rule priority'
+  detector-priority:
+    description: 'Minimum detection rule priority'
     default: 'debug'
-  sysdig-image:
-    description: 'Sysdig OCI repository (without tag or digest)'
-    default: 'ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf'
-  sysdig-log-level:
-    description: 'Sysdig internal diagnostic log level'
+  capture-image:
+    description: 'Capture OCI repository (without tag or digest)'
+    default: 'ghcr.io/gccloudone-aurora-collab/strato-core'
+  capture-image-ref:
+    description: 'Optional immutable registry image reference'
+    default: ''
+  capture-log-level:
+    description: 'Capture diagnostic log level'
     default: 'warning'
-  falco-version: 
-    description: 'Falco version to use'
+  detector-version:
+    description: 'Detector version to use'
     type: string
     required: false
     default: '0.45.2'
-  sysdig-version: 
-    description: 'Sysdig version to use'
-    type: string
-    required: false
+  capture-version:
+    description: 'Capture image tag or SHA256 digest'
     default: 'latest'
   config-file:
     description: 'Start action with a config file. Only used in analyze mode'
@@ -42,7 +43,7 @@ inputs:
     default: ''
     required: false
   cicd-rules:
-    description: 'Load the default CICD rulesn from the Falco community'
+    description: 'Load the bundled CI/CD detection rules'
     type: boolean
     required: false
     default: true
@@ -51,7 +52,7 @@ inputs:
     required: false
     default: 'false'
 outputs:
-  sysdig-image-ref:
+  capture-image-ref:
     description: 'Immutable image reference used for capture; pass to analyze'
     value: ${{ steps.capture.outputs.image-ref }}
 runs:
@@ -65,14 +66,14 @@ runs:
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
       validate_mode "$MODE"
-  - name: Start Falco
+  - name: Start monitoring
     if: ${{ inputs.mode == 'live' }}
     env:
       VERBOSE: ${{ inputs.verbose }}
-      FALCO_VERSION: ${{ inputs.falco-version }}
-      FALCO_IMAGE: ${{ inputs.falco-image }}
-      FALCO_LOG_LEVEL: ${{ inputs.falco-log-level }}
-      FALCO_PRIORITY: ${{ inputs.falco-priority }}
+      DETECTOR_VERSION: ${{ inputs.detector-version }}
+      DETECTOR_IMAGE: ${{ inputs.detector-image }}
+      DETECTOR_LOG_LEVEL: ${{ inputs.detector-log-level }}
+      DETECTOR_PRIORITY: ${{ inputs.detector-priority }}
       ACTION_PATH: ${{ github.action_path }}
       CUSTOM_RULE_FILE: ${{ inputs.custom-rule-file }}
       DEFAULT_CI_CD_RULES: ${{ inputs.cicd-rules }}
@@ -83,21 +84,21 @@ runs:
       fi
 
       source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_falco_level "$FALCO_LOG_LEVEL"
-      validate_falco_level "$FALCO_PRIORITY"
-      FULL_IMAGE=$(resolve_image "$FALCO_IMAGE" "$FALCO_VERSION")
+      validate_detector_level "$DETECTOR_LOG_LEVEL"
+      validate_detector_level "$DETECTOR_PRIORITY"
+      FULL_IMAGE=$(resolve_image "$DETECTOR_IMAGE" "$DETECTOR_VERSION")
       FULL_IMAGE=$(pin_image "$FULL_IMAGE")
       mounts=()
       if [[ -n "$CUSTOM_RULE_FILE" ]]; then
-        [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom Falco rule file not found'; exit 1; }
+        [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom detection rule file not found'; exit 1; }
         mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
       fi
       if [[ "$DEFAULT_CI_CD_RULES" == "true" ]]; then
-        mounts+=(-v "$ACTION_PATH/../rules/falco_cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")
+        mounts+=(-v "$ACTION_PATH/../rules/cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")
       fi
-      sudo rm -f /tmp/falco_events.json /tmp/report_output.md
+      sudo rm -f /tmp/detection_events.json /tmp/report_output.md
       docker run -d \
-        --name falco \
+        --name detector \
         --privileged \
         -v /tmp:/tmp \
         -v /var/run/docker.sock:/host/var/run/docker.sock \
@@ -105,38 +106,39 @@ runs:
         -v /etc:/host/etc:ro \
         "${mounts[@]}" \
         --entrypoint falco "$FULL_IMAGE" \
-        -o "log_level=$FALCO_LOG_LEVEL" \
-        -o "priority=$FALCO_PRIORITY" \
+        -o "log_level=$DETECTOR_LOG_LEVEL" \
+        -o "priority=$DETECTOR_PRIORITY" \
         -o "json_output=true" \
         -o "file_output.enabled=true" \
         -o "file_output.keep_alive=false" \
-        -o "file_output.filename=/tmp/falco_events.json" \
+        -o "file_output.filename=/tmp/detection_events.json" \
         -o "engine.kind=modern_ebpf"
 
-      # Wait for the Falco container to be fully started
+      # Wait for the detector container to be fully started
       for i in {1..30}; do
-        if docker ps --filter "name=falco" --filter "status=running" | grep -q falco; then
+        if docker ps --filter "name=detector" --filter "status=running" | grep -q detector; then
           break
         fi
         sleep 1
       done
 
-      if ! docker ps --filter "name=falco" --filter "status=running" | grep -q falco; then
-        echo "Falco container failed to start"
+      if ! docker ps --filter "name=detector" --filter "status=running" | grep -q detector; then
+        echo "Detector container failed to start"
         exit 1
       fi
 
-      docker logs falco
-  
-  - name: Start Sysdig capture
+      docker logs detector
+
+  - name: Start capture
     id: capture
     if: ${{ inputs.mode == 'analyze' }}
     env:
       VERBOSE: ${{ inputs.verbose }}
       CONFIG_FILE: ${{ inputs.config-file }}
-      SYSDIG_IMAGE: ${{ inputs.sysdig-image }}
-      SYSDIG_VERSION: ${{ inputs.sysdig-version }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      CAPTURE_IMAGE: ${{ inputs.capture-image }}
+      CAPTURE_VERSION: ${{ inputs.capture-version }}
+      REQUESTED_REF: ${{ inputs.capture-image-ref }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
       ACTION_PATH: ${{ github.action_path }}
     shell: bash
     run: |
@@ -144,8 +146,8 @@ runs:
         set -x
       fi
 
-      IGNORE_FILTER_FOLDER=${{github.action_path}}/src
-      
+      IGNORE_FILTER_FOLDER="$ACTION_PATH/src"
+
       if [ "$CONFIG_FILE" != "src/syscall_ignore.config" ]; then
         echo "Using custom config file $CONFIG_FILE"
       else
@@ -160,11 +162,11 @@ runs:
 
       if [[ "$VERBOSE" == "true" ]]; then
         echo "Config File:"
-        cat $CONFIG_FILE
+        cat "$CONFIG_FILE"
       fi
 
       echo "Creating ignore filters"
-      IGNORE_SYSCALLS_FILTER="and not evt.type in ( $(jq -r -f $IGNORE_FILTER_FOLDER/ignore_syscalls.jq $CONFIG_FILE) ) "
+      IGNORE_SYSCALLS_FILTER="and not evt.type in ( $(jq -r -f "$IGNORE_FILTER_FOLDER/ignore_syscalls.jq" "$CONFIG_FILE") ) "
 
       if [[ "$VERBOSE" == "true" ]]; then
         echo "Ignored Syscalls:"
@@ -172,50 +174,52 @@ runs:
       fi
 
       source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_sysdig_log_level "$SYSDIG_LOG_LEVEL"
-      FULL_IMAGE=$(resolve_image "$SYSDIG_IMAGE" "$SYSDIG_VERSION")
-      FULL_IMAGE=$(pin_image "$FULL_IMAGE")
+      validate_capture_log_level "$CAPTURE_LOG_LEVEL"
+      FULL_IMAGE=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
       sudo rm -f /tmp/capture.scap /tmp/capture-metadata.json /tmp/proc.txt /tmp/hashes.txt
-      echo "Creating Sysdig container: $FULL_IMAGE"
-      docker run -d --name sysdig --privileged \
-        -v /var/run/docker.sock:/host/var/run/docker.sock \
-        -v /dev:/host/dev -v /proc:/host/proc:ro \
-        -v /boot:/host/boot:ro \
-        -v /lib/modules:/host/lib/modules:ro \
-        -v /usr:/host/usr:ro \
+      echo "Creating capture container: $FULL_IMAGE"
+      docker run -d --init --name capture --privileged \
+        --pid=host --network=host \
+        --stop-signal SIGINT \
+        -e HOST_ROOT=/host \
+        -v /proc:/host/proc:ro \
+        -v /etc:/host/etc:ro \
+        -v /sys:/sys:ro \
         -v /tmp:/tmp \
-        --entrypoint sysdig \
-        --net=host "$FULL_IMAGE" \
-        --modern-bpf --log-level "$SYSDIG_LOG_LEVEL" -w /tmp/capture.scap --snaplen=256 \
-        "not evt.type in (switch) $IGNORE_SYSCALLS_FILTER"
-        echo "Sysdig started"
+        --entrypoint dumpcalls "$FULL_IMAGE" \
+        --extcap-interface=modern_bpf \
+        --capture \
+        --fifo=/tmp/capture.scap \
+        --log-level "$CAPTURE_LOG_LEVEL" \
+        --extcap-capture-filter "not evt.type in (switch) $IGNORE_SYSCALLS_FILTER"
+        echo "Capture started"
 
-      # Ensure Sysdig container is running
+      # Ensure capture container is running
       for i in {1..30}; do
-        if [[ "$(docker inspect -f '{{.State.Running}}' sysdig 2>/dev/null)" != "true" ]]; then
+        if [[ "$(docker inspect -f '{{.State.Running}}' capture 2>/dev/null)" != "true" ]]; then
           break
         fi
 
         if [[ -s /tmp/capture.scap ]]; then
-          echo "Sysdig capture is ready"
+          echo "Capture is ready"
           break
         fi
 
         sleep 1
       done
 
-      if [[ "$(docker inspect -f '{{.State.Running}}' sysdig 2>/dev/null)" != "true" ]] \
+      if [[ "$(docker inspect -f '{{.State.Running}}' capture 2>/dev/null)" != "true" ]] \
         || [[ ! -s /tmp/capture.scap ]]; then
-        echo "::error::Sysdig failed to initialize capture"
-        docker logs sysdig || true
-        docker inspect sysdig --format '{{json .State}}' || true
+        echo "::error::Capture failed to initialize"
+        docker logs capture || true
+        docker inspect capture --format '{{json .State}}' || true
         exit 1
       fi
 
-      if ! docker ps --filter "name=sysdig" --filter "status=running" | grep -q sysdig; then
-        echo "Sysdig container failed to start"
+      if ! docker ps --filter "name=capture" --filter "status=running" | grep -q capture; then
+        echo "Capture container failed to start"
 
-        echo "::group::Sysdig Diagnostics"
+        echo "::group::Capture diagnostics"
 
         echo "=== Host Kernel ==="
         uname -a
@@ -224,26 +228,26 @@ runs:
         docker ps -a
 
         echo "=== Container State ==="
-        docker inspect sysdig --format '{{json .State}}' || true
+        docker inspect capture --format '{{json .State}}' || true
 
         echo "=== Container Logs ==="
-        docker logs sysdig || true
+        docker logs capture || true
 
         echo "=== Kernel Logs ==="
         sudo dmesg | tail -100 || true
 
         echo "::endgroup::"
 
-        docker rm -f sysdig || true
+        docker rm -f capture || true
         exit 1
       fi
 
       printf 'image-ref=%s\n' "$FULL_IMAGE" >> "$GITHUB_OUTPUT"
-      jq -n --arg image "$FULL_IMAGE" --arg level "$SYSDIG_LOG_LEVEL" \
+      jq -n --arg image "$FULL_IMAGE" --arg level "$CAPTURE_LOG_LEVEL" \
         --arg kernel "$(uname -r)" \
-        '{schema_version:1,sysdig_image_ref:$image,sysdig_log_level:$level,kernel_version:$kernel,capture_engine:"modern_bpf",snaplen:256}' \
+        '{schema_version:3,capture_image_ref:$image,capture_log_level:$level,kernel_version:$kernel,capture_engine:"modern_bpf",capture_tool:"dumpcalls"}' \
         > /tmp/capture-metadata.json
       if [[ "$VERBOSE" == "true" ]]; then
         docker ps -a
-        docker logs sysdig
+        docker logs capture
       fi
