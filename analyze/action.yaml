@@ -437,5 +437,42 @@ runs:
         mv /tmp/report_openai.md /tmp/report_output.md
       fi
 
-      echo "Appending report to github summary"
-      cat /tmp/report_output.md >> $GITHUB_STEP_SUMMARY
+      REPORT_SIZE=$(wc -c < /tmp/report_output.md)
+      SUMMARY_LIMIT=$((900 * 1024))
+
+      echo "Report size: $REPORT_SIZE bytes"
+
+      if (( REPORT_SIZE <= SUMMARY_LIMIT )); then
+        cat /tmp/report_output.md >> "$GITHUB_STEP_SUMMARY"
+      else
+        {
+          echo "# Runner Security Report"
+          echo ""
+          echo "The full security report exceeds the summary size limit."
+          echo ""
+          echo "**Report size:** $REPORT_SIZE bytes"
+          echo ""
+
+          if [[ -s /tmp/detection_events.json ]]; then
+            echo "## Detection Events"
+            echo ""
+            jq -s '
+              group_by(.rule)
+              | map({rule: .[0].rule, count: length})
+              | sort_by(-.count)
+            ' /tmp/detection_events.json |
+              jq -r '.[] | "- \(.rule): \(.count) events"'
+          fi
+
+          echo ""
+          echo "Download the full security report from the workflow artifacts."
+        } >> "$GITHUB_STEP_SUMMARY"
+      fi
+      
+  - name: Upload full security report
+    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    with:
+      name: security-report-${{ github.job }}-${{ github.run_attempt }}
+      path: /tmp/report_output.md
+      if-no-files-found: error
+      retention-days: 7
