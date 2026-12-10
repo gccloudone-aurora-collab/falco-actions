@@ -1,26 +1,26 @@
-name: 'Falco Action Analyze'
-description: 'Analyze Workflows with Falco'
+name: 'Monitoring Analyze'
+description: 'Analyze captured workflow activity'
 author: 'The Falco Authors'
 inputs:
-  falco-image:
-    description: 'Falco OCI repository (without tag or digest)'
+  detector-image:
+    description: 'Detector OCI repository (without tag or digest)'
     default: 'falcosecurity/falco'
-  falco-log-level:
-    description: 'Falco internal diagnostic log level'
+  detector-log-level:
+    description: 'Detector diagnostic log level'
     default: 'info'
-  falco-priority:
-    description: 'Minimum Falco rule priority'
+  detector-priority:
+    description: 'Minimum detection rule priority'
     default: 'debug'
-  strato-image:
-    description: 'Strato OCI repository (without tag or digest)'
+  capture-image:
+    description: 'Capture OCI repository (without tag or digest)'
     default: 'ghcr.io/gccloudone-aurora-collab/falco-actions-strato'
-  strato-log-level:
-    description: 'Strato internal diagnostic log level'
+  capture-log-level:
+    description: 'Capture diagnostic log level'
     default: 'warning'
-  strato-version:
-    description: 'Strato tag or SHA256 digest'
+  capture-version:
+    description: 'Capture image tag or SHA256 digest'
     default: '1.0.0'
-  strato-image-ref:
+  capture-image-ref:
     description: 'Optional immutable image reference emitted by start; overrides image/version'
     default: ''
   cicd-rules:
@@ -31,8 +31,8 @@ inputs:
     type: string
     default: ''
     required: false
-  falco-version:
-    description: 'Falco version to use'
+  detector-version:
+    description: 'Detector version to use'
     required: false
     default: '0.45.2'
   extract-connections:
@@ -61,7 +61,7 @@ inputs:
     default: true
     required: false
   extract-chisels:
-    description: 'Removed: Strato does not support Sysdig Lua chisels; must remain false'
+    description: 'Removed: Lua chisel extraction is unsupported; must remain false'
     type: boolean
     default: false
     required: false
@@ -99,7 +99,7 @@ runs:
       EXTRACT_CHISELS: ${{ inputs.extract-chisels }}
     run: |
       if [[ "$EXTRACT_CHISELS" == true ]]; then
-        echo '::error::extract-chisels is unsupported by Strato. Remove this input or set it to false.'
+        echo '::error::extract-chisels is unsupported by the capture backend. Remove this input or set it to false.'
         exit 1
       fi
 
@@ -116,42 +116,42 @@ runs:
       name: hashes
       path: /tmp
   
-  - name: Resolve Strato replay image
+  - name: Resolve capture replay image
     id: replay_image
     shell: bash
     env:
-      STRATO_IMAGE: ${{ inputs.strato-image }}
-      STRATO_VERSION: ${{ inputs.strato-version }}
-      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
-      REQUESTED_REF: ${{ inputs.strato-image-ref }}
+      CAPTURE_IMAGE: ${{ inputs.capture-image }}
+      CAPTURE_VERSION: ${{ inputs.capture-version }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+      REQUESTED_REF: ${{ inputs.capture-image-ref }}
       ACTION_PATH: ${{ github.action_path }}
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_strato_log_level "$STRATO_LOG_LEVEL"
+      validate_capture_log_level "$CAPTURE_LOG_LEVEL"
       if [[ -z "$REQUESTED_REF" && -f /tmp/capture-metadata.json ]]; then
-        REQUESTED_REF=$(jq -r '.strato_image_ref // empty' /tmp/capture-metadata.json)
+        REQUESTED_REF=$(jq -r '.capture_image_ref // empty' /tmp/capture-metadata.json)
       fi
-      ref=$(resolve_strato_image "$REQUESTED_REF" "$STRATO_IMAGE" "$STRATO_VERSION")
+      ref=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
       printf 'image-ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
       if [[ -f /tmp/capture-metadata.json ]]; then
-        recorded=$(jq -r '.strato_image_ref // empty' /tmp/capture-metadata.json)
+        recorded=$(jq -r '.capture_image_ref // empty' /tmp/capture-metadata.json)
         if [[ "$recorded" != "$ref" ]]; then
-          echo '::warning::Replay image differs from recorded capture image; verify compatibility or pass strato-image-ref from start'
+          echo '::warning::Replay image differs from recorded capture image; verify compatibility or pass capture-image-ref from start'
         fi
       fi
-  - name: Start Falco in capture mode
+  - name: Replay detection rules
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
       CUSTOM_RULE_FILE: ${{ inputs.custom-rule-file }}
-      FALCO_VERSION: ${{ inputs.falco-version }}
-      FALCO_IMAGE: ${{ inputs.falco-image }}
-      FALCO_LOG_LEVEL: ${{ inputs.falco-log-level }}
-      FALCO_PRIORITY: ${{ inputs.falco-priority }}
+      DETECTOR_VERSION: ${{ inputs.detector-version }}
+      DETECTOR_IMAGE: ${{ inputs.detector-image }}
+      DETECTOR_LOG_LEVEL: ${{ inputs.detector-log-level }}
+      DETECTOR_PRIORITY: ${{ inputs.detector-priority }}
       ACTION_PATH: ${{ github.action_path }}
       FILTERS_CONFIG: ${{ inputs.filters-config }}
       DEFAULT_CI_CD_RULES: ${{ inputs.cicd-rules }}
-    id: start_falco
+    id: replay_detector
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
@@ -159,8 +159,8 @@ runs:
       fi
 
       source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_falco_level "$FALCO_LOG_LEVEL"
-      validate_falco_level "$FALCO_PRIORITY"
+      validate_detector_level "$DETECTOR_LOG_LEVEL"
+      validate_detector_level "$DETECTOR_PRIORITY"
       if [[ "$FILTERS_CONFIG" == src/filters.config ]]; then
         FILTERS_CONFIG="$ACTION_PATH/$FILTERS_CONFIG"
       fi
@@ -168,23 +168,23 @@ runs:
       printf 'config_file=%s\n' "$FILTERS_CONFIG" >> "$GITHUB_OUTPUT"
       mounts=()
       if [[ -n "$CUSTOM_RULE_FILE" ]]; then
-        [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom Falco rule file not found'; exit 1; }
+        [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom detection rule file not found'; exit 1; }
         mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
       fi
       if [[ "$DEFAULT_CI_CD_RULES" == true ]]; then
-        mounts+=(-v "$ACTION_PATH/../rules/falco_cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")
+        mounts+=(-v "$ACTION_PATH/../rules/cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")
       fi
-      FULL_IMAGE=$(resolve_image "$FALCO_IMAGE" "$FALCO_VERSION")
+      FULL_IMAGE=$(resolve_image "$DETECTOR_IMAGE" "$DETECTOR_VERSION")
       FULL_IMAGE=$(pin_image "$FULL_IMAGE")
-      sudo rm -f /tmp/falco_events.json /tmp/report_output.md
+      sudo rm -f /tmp/detection_events.json /tmp/report_output.md
 
-      docker run --rm --name falco \
+      docker run --rm --name detector \
         -v /tmp:/tmp \
         "${mounts[@]}" \
         --entrypoint falco "$FULL_IMAGE" \
-        -o "log_level=$FALCO_LOG_LEVEL" -o "priority=$FALCO_PRIORITY" \
+        -o "log_level=$DETECTOR_LOG_LEVEL" -o "priority=$DETECTOR_PRIORITY" \
         -o "json_output=true" -o "file_output.enabled=true" -o "file_output.keep_alive=false" \
-        -o "file_output.filename=/tmp/falco_events.json" -o "engine.kind=replay" \
+        -o "file_output.filename=/tmp/detection_events.json" -o "engine.kind=replay" \
         -o "engine.replay.capture_file=/tmp/capture.scap"
 
   - name: Extract outbound connections
@@ -192,9 +192,9 @@ runs:
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
-      FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
+      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
@@ -205,16 +205,16 @@ runs:
         echo "Custom filters: $CUSTOM_FILTERS"
       fi
       OUTBOUND_OUTPUT="%fd.sip,%fd.sport,%proc.name,%proc.exepath,%user.name"
-      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "/tmp/outbound.txt"
+      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "/tmp/outbound.txt"
 
   - name: Extract written files
     if: ${{ inputs.extract-written-files == 'true' }}
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
-      FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
+      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
@@ -225,16 +225,16 @@ runs:
         echo "Custom filters: $CUSTOM_FILTERS"
       fi
       FILE_WRITTEN_OUTPUT="%fd.name,%proc.name,%proc.exepath,%proc.aexepath.1,%user.name"
-      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$FILE_WRITTEN_FILTER $CUSTOM_FILTERS" "$FILE_WRITTEN_OUTPUT" "/tmp/files_written.txt"
+      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$FILE_WRITTEN_FILTER $CUSTOM_FILTERS" "$FILE_WRITTEN_OUTPUT" "/tmp/files_written.txt"
 
   - name: Extract processes information
     if: ${{ inputs.extract-processes == 'true' }}
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
-      FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
+      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
@@ -245,23 +245,23 @@ runs:
         echo "Custom filters: $CUSTOM_FILTERS"
       fi
       PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
-      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$PROC_FILTER $CUSTOM_FILTERS" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
+      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$PROC_FILTER $CUSTOM_FILTERS" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
 
   - name: Extract DNS domains
     if: ${{ inputs.extract-dns == 'true' }}
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
-      FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
+      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
       fi
       DNS_FILTER='evt.type in {"recvmsg", "read", "recv", "recvfrom"} and fd.rport == 53 and fd.l4proto == "udp"'
       DNS_OUTPUT="%evt.buffer"
-      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$DNS_FILTER" "$DNS_OUTPUT" "/tmp/buffers.txt"
+      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$DNS_FILTER" "$DNS_OUTPUT" "/tmp/buffers.txt"
       if [[ ! -s /tmp/buffers.txt ]]; then
         echo "Warning: No contacted DNS domains found"
         exit 0
@@ -275,16 +275,16 @@ runs:
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
-      FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
+      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
       fi
       CONTAINER_FILTER='container.id and container.id != "host"'
       CONTAINER_OUTPUT="%container.name,%container.image.repository"
-      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$CONTAINER_FILTER" "$CONTAINER_OUTPUT" "/tmp/containers.txt"
+      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$CONTAINER_FILTER" "$CONTAINER_OUTPUT" "/tmp/containers.txt"
       if [[ -s /tmp/containers.txt ]]; then
         sort -u -o /tmp/containers.txt /tmp/containers.txt
         echo "Sorted /tmp/containers.txt"
@@ -328,11 +328,11 @@ runs:
       # This step may use external API credentials; never enable shell tracing.
       python3 -m pip install -r ${{github.action_path}}/../common/requirements.txt
       echo "# Report Details" >> /tmp/report_output.md
-      # Falco events
-      if [[ -s /tmp/falco_events.json ]]; then
+      # Detection events
+      if [[ -s /tmp/detection_events.json ]]; then
         echo "Printing triggered rules in Job summary"
-        echo "## Falco Events" >> /tmp/report_output.md
-        content=$(python3 ${{github.action_path}}/../common/falco_events_to_md.py /tmp/falco_events.json /tmp/steps.json)
+        echo "## Detection Events" >> /tmp/report_output.md
+        content=$(python3 ${{github.action_path}}/../common/events_to_md.py /tmp/detection_events.json /tmp/steps.json)
         echo "$content" >> /tmp/report_output.md
       
         if ${{ github.event_name == 'pull_request' }}; then
@@ -342,7 +342,7 @@ runs:
             --arg url "https://github.com/$REPO/actions/runs/$RUN_ID" \
             '{
               body: (
-                "## Falco Security Report\n\n" +
+                "## Runner Security Report\n\n" +
                 "**Total events:** " + (length | tostring) + "\n\n" +
                 "| Rule | Events |\n|---|---:|\n" +
                 (
@@ -355,14 +355,14 @@ runs:
                 ) +
                 "\n\n[View full analysis report](\($url))"
               )
-            }' /tmp/falco_events.json |
+            }' /tmp/detection_events.json |
           curl --fail-with-body --silent --show-error \
             -X POST \
             -H "Authorization: Bearer $GITHUB_TOKEN" \
             -H "Content-Type: application/json" \
             --data-binary @- \
             "https://api.github.com/repos/$REPO/issues/${{ github.event.pull_request.number }}/comments" ||
-          echo "::warning::Unable to post Falco PR comment"
+          echo "::warning::Unable to post security report PR comment"
         fi
 
 

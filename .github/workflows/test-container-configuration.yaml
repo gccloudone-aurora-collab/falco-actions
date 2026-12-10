@@ -12,30 +12,30 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: bash test/test-resolve-image.sh
-      - run: bash -n common/run_strato.sh && bash -n common/resolve_image.sh
+      - run: bash -n common/extract_evidence.sh && bash -n common/resolve_image.sh
       - run: python3 -m unittest discover -s test -p 'test_*.py'
   capture-and-analyze:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Build candidate Strato container
+      - name: Build candidate capture container
         id: image
         run: |
-          docker build -t strato-candidate -f containers/strato/Dockerfile .
-          echo "ref=$(docker image inspect -f '{{.Id}}' strato-candidate)" >> "$GITHUB_OUTPUT"
-          docker run --rm strato-candidate --version
-          docker run --rm strato-candidate -G fields > /tmp/strato-fields.tsv
-          grep -F 'proc.exepath' /tmp/strato-fields.tsv
+          docker build -t capture-candidate -f containers/capture/Dockerfile .
+          echo "ref=$(docker image inspect -f '{{.Id}}' capture-candidate)" >> "$GITHUB_OUTPUT"
+          docker run --rm capture-candidate --version
+          docker run --rm capture-candidate -G fields > /tmp/capture-fields.tsv
+          grep -F 'proc.exepath' /tmp/capture-fields.tsv
       - uses: ./start
         id: sensor
         with:
           mode: analyze
-          strato-image-ref: ${{ steps.image.outputs.ref }}
+          capture-image-ref: ${{ steps.image.outputs.ref }}
       - name: Generate evidence
         run: |
-          /usr/bin/touch /tmp/strato-workload-evidence
-          /usr/bin/curl -fsS https://example.com/ -o /tmp/strato-workload-response
+          /usr/bin/touch /tmp/capture-workload-evidence
+          /usr/bin/curl -fsS https://example.com/ -o /tmp/capture-workload-response
           sleep 3
       - uses: ./stop
         if: ${{ always() && steps.sensor.outcome == 'success' }}
@@ -43,7 +43,7 @@ jobs:
           mode: analyze
       - uses: ./analyze
         with:
-          strato-image-ref: ${{ steps.sensor.outputs.strato-image-ref }}
+          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
           extract-hashes: true
           extract-written-files: true
       - name: Verify capture and report contents
@@ -52,12 +52,12 @@ jobs:
           test -s /tmp/report_output.md
           jq -e '.capture_tool == "dumpcalls" and .capture_engine == "modern_bpf"' /tmp/capture-metadata.json
           jq -se 'any(.[]; .["proc.exepath"] == "/usr/bin/touch")' /tmp/proc.txt
-          jq -se 'any(.[]; .["fd.name"] == "/tmp/strato-workload-evidence")' /tmp/files_written.txt
+          jq -se 'any(.[]; .["fd.name"] == "/tmp/capture-workload-evidence")' /tmp/files_written.txt
       - name: Capture diagnostics and clean up
         if: always()
         run: |
-          docker logs strato 2>/dev/null || true
-          docker rm -f strato 2>/dev/null || true
+          docker logs capture 2>/dev/null || true
+          docker rm -f capture 2>/dev/null || true
   live:
     strategy:
       fail-fast: false

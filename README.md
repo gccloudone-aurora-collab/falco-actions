@@ -1,4 +1,4 @@
-# Falco Actions
+# Runner Security Actions
 
 [![License](https://img.shields.io/github/license/gccloudone-aurora-collab/falco-actions)](./LICENSE)
 [![Test Container Configuration](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-container-configuration.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-container-configuration.yaml)
@@ -6,9 +6,9 @@
 
 Runtime security monitoring and forensic analysis for GitHub Actions workflows.
 
-Falco Actions observes activity on Linux runners to help identify suspicious behavior, unexpected system changes and potential software supply chain attacks during CI/CD execution.
+These actions observe activity on Linux runners to help identify suspicious behavior, unexpected system changes and potential software supply chain attacks during CI/CD execution.
 
-This repository is a downstream distribution of [falcosecurity/falco-actions](https://github.com/falcosecurity/falco-actions), with configurable container engines, modern eBPF capture, digest-aware image selection and independent diagnostic logging. It uses the official Falco distribution and a [Strato container built from Stratoshark](containers/strato/Dockerfile) for capture and evidence extraction.
+This repository is a downstream distribution of [falcosecurity/falco-actions](https://github.com/falcosecurity/falco-actions), with configurable container engines, modern eBPF capture, digest-aware image selection and independent diagnostic logging. It uses the official Falco distribution and a [Strato container built from Stratoshark](containers/capture/Dockerfile) for capture and evidence extraction.
 
 [Ghost Based Sensors](https://github.com/gccloudone-aurora-collab/ghost-based-sensors) provides a downstream example of integrating these actions into CI/CD workflows.
 
@@ -18,7 +18,7 @@ This repository is a downstream distribution of [falcosecurity/falco-actions](ht
 | --- | --- | --- |
 | Falco | Rule-based live detection and offline analysis | `falcosecurity/falco:0.45.2` |
 | Strato | System activity capture and evidence extraction | `ghcr.io/gccloudone-aurora-collab/falco-actions-strato:1.0.0` |
-| Falco Actions | Sensor lifecycle, capture transfer and reporting | Three composite actions |
+| Runner actions | Sensor lifecycle, capture transfer and reporting | Three composite actions |
 
 The actions support two operating modes:
 
@@ -40,16 +40,16 @@ Container CI builds the candidate Strato image and exercises capture, Falco repl
 
 ## Quick start
 
-The examples pin all three composite actions to the same modernization merge commit. Review and update the pin when adopting subsequent changes. Container repositories, versions and log levels can be overridden independently.
+The examples pin all three composite actions to the same reviewed commit. Replace `REVIEWED_COMMIT_SHA` with the commit you reviewed from this PR before running these examples. Container repositories, versions and log levels can be overridden independently.
 
 ### Live mode
 
 Falco starts before the monitored workload and evaluates events as they occur. Stop terminates the sensor and writes detected events to the GitHub Actions job summary when findings are present.
 
-![Live mode architecture](media/github-falco-action-live-mode.png)
+![Live mode architecture](media/live-mode.png)
 
 ```yaml
-name: Falco Live Monitoring
+name: Runner Live Monitoring
 on:
   workflow_dispatch:
 
@@ -60,15 +60,15 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Start Falco
+      - name: Start monitoring
         id: sensor
-        uses: gccloudone-aurora-collab/falco-actions/start@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
+        uses: gccloudone-aurora-collab/falco-actions/start@REVIEWED_COMMIT_SHA
         with:
           mode: live
-          falco-image: falcosecurity/falco
-          falco-version: '0.45.2'
-          falco-log-level: 'info'
-          falco-priority: 'debug'
+          detector-image: falcosecurity/falco
+          detector-version: '0.45.2'
+          detector-log-level: 'info'
+          detector-priority: 'debug'
           verbose: 'false'
 
       - name: Checkout repository
@@ -79,9 +79,9 @@ jobs:
       - name: Run workload
         run: echo 'Run your build or tests here'
 
-      - name: Stop Falco
+      - name: Stop monitoring
         if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/falco-actions/stop@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
+        uses: gccloudone-aurora-collab/falco-actions/stop@REVIEWED_COMMIT_SHA
         with:
           mode: live
 ```
@@ -93,18 +93,18 @@ Stratoshark’s `dumpcalls` records system activity on the monitored runner. Sto
 `dumpcalls container → capture.scap → Falco replay + Strato container → security report`
 
 ```yaml
-name: Falco Capture and Analysis
+name: Runner Capture and Analysis
 on:
   workflow_dispatch:
 
 env:
-  STRATO_IMAGE: ghcr.io/gccloudone-aurora-collab/falco-actions-strato
-  STRATO_VERSION: '1.0.0'
-  STRATO_LOG_LEVEL: 'warning'
-  FALCO_IMAGE: falcosecurity/falco
-  FALCO_VERSION: '0.45.2'
-  FALCO_LOG_LEVEL: 'info'
-  FALCO_PRIORITY: 'debug'
+  CAPTURE_IMAGE: ghcr.io/gccloudone-aurora-collab/falco-actions-strato
+  CAPTURE_VERSION: '1.0.0'
+  CAPTURE_LOG_LEVEL: 'warning'
+  DETECTOR_IMAGE: falcosecurity/falco
+  DETECTOR_VERSION: '0.45.2'
+  DETECTOR_LOG_LEVEL: 'info'
+  DETECTOR_PRIORITY: 'debug'
   SENSOR_VERBOSE: 'false'
 
 jobs:
@@ -114,16 +114,16 @@ jobs:
       contents: read
       actions: read
     outputs:
-      strato-image-ref: ${{ steps.sensor.outputs.strato-image-ref }}
+      capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
     steps:
-      - name: Start Strato
+      - name: Start capture
         id: sensor
-        uses: gccloudone-aurora-collab/falco-actions/start@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
+        uses: gccloudone-aurora-collab/falco-actions/start@REVIEWED_COMMIT_SHA
         with:
           mode: analyze
-          strato-image: ${{ env.STRATO_IMAGE }}
-          strato-version: ${{ env.STRATO_VERSION }}
-          strato-log-level: ${{ env.STRATO_LOG_LEVEL }}
+          capture-image: ${{ env.CAPTURE_IMAGE }}
+          capture-version: ${{ env.CAPTURE_VERSION }}
+          capture-log-level: ${{ env.CAPTURE_LOG_LEVEL }}
           verbose: ${{ env.SENSOR_VERBOSE }}
 
       - name: Checkout repository
@@ -134,12 +134,12 @@ jobs:
       - name: Run workload
         run: echo 'Run your build or tests here'
 
-      - name: Stop Strato
+      - name: Stop capture
         if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/falco-actions/stop@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
+        uses: gccloudone-aurora-collab/falco-actions/stop@REVIEWED_COMMIT_SHA
         with:
           mode: analyze
-          strato-log-level: ${{ env.STRATO_LOG_LEVEL }}
+          capture-log-level: ${{ env.CAPTURE_LOG_LEVEL }}
           verbose: ${{ env.SENSOR_VERBOSE }}
 
   analyze:
@@ -155,14 +155,14 @@ jobs:
           persist-credentials: false
 
       - name: Analyze capture
-        uses: gccloudone-aurora-collab/falco-actions/analyze@1ea4e11ddfb66bcbb858d828a140ab892df5cf1c
+        uses: gccloudone-aurora-collab/falco-actions/analyze@REVIEWED_COMMIT_SHA
         with:
-          strato-image-ref: ${{ needs.capture.outputs.strato-image-ref }}
-          strato-log-level: ${{ env.STRATO_LOG_LEVEL }}
-          falco-image: ${{ env.FALCO_IMAGE }}
-          falco-version: ${{ env.FALCO_VERSION }}
-          falco-log-level: ${{ env.FALCO_LOG_LEVEL }}
-          falco-priority: ${{ env.FALCO_PRIORITY }}
+          capture-image-ref: ${{ needs.capture.outputs.capture-image-ref }}
+          capture-log-level: ${{ env.CAPTURE_LOG_LEVEL }}
+          detector-image: ${{ env.DETECTOR_IMAGE }}
+          detector-version: ${{ env.DETECTOR_VERSION }}
+          detector-log-level: ${{ env.DETECTOR_LOG_LEVEL }}
+          detector-priority: ${{ env.DETECTOR_PRIORITY }}
           extract-written-files: 'true'
           extract-hashes: 'true'
           verbose: ${{ env.SENSOR_VERBOSE }}
@@ -172,26 +172,28 @@ The Stop action runs even if the workload fails, provided Start succeeded. The a
 
 ## Configuration reference
 
+The interface names components by role: `capture-*` configures recording and evidence extraction; `detector-*` configures rule evaluation. The current backends remain Strato and Falco respectively.
+
 All inputs are optional. Supply boolean-style values as strings (`'true'` or `'false'`). An explicitly empty value does not necessarily fall back to the action default.
 
 | Input | Start | Stop | Analyze | Default / behavior |
 | --- | :---: | :---: | :---: | --- |
 | `mode` | Yes | Yes | — | `live`; use `analyze` for Strato capture |
-| `strato-image` | Yes | Yes | Yes | `ghcr.io/gccloudone-aurora-collab/falco-actions-strato`; Stop inherits capture unless overridden |
-| `strato-version` | Yes | Yes | Yes | `1.0.0`; Stop inherits capture unless overridden |
-| `strato-image-ref` | Input / Output | — | Yes | Empty; digest reference overrides image/version. Local image IDs are supported for same-runner tests. |
-| `strato-log-level` | Yes | Yes | Yes | `warning`; Wireshark diagnostic levels |
-| `falco-image` | Yes | — | Yes | `falcosecurity/falco` |
-| `falco-version` | Yes | — | Yes | `0.45.2` |
-| `falco-log-level` | Yes | — | Yes | `info` |
-| `falco-priority` | Yes | — | Yes | `debug` |
+| `capture-image` | Yes | Yes | Yes | `ghcr.io/gccloudone-aurora-collab/falco-actions-strato`; Stop inherits capture unless overridden |
+| `capture-version` | Yes | Yes | Yes | `1.0.0`; Stop inherits capture unless overridden |
+| `capture-image-ref` | Input / Output | — | Yes | Empty; digest reference overrides image/version. Local image IDs are supported for same-runner tests. |
+| `capture-log-level` | Yes | Yes | Yes | `warning`; Wireshark diagnostic levels |
+| `detector-image` | Yes | — | Yes | `falcosecurity/falco` |
+| `detector-version` | Yes | — | Yes | `0.45.2` |
+| `detector-log-level` | Yes | — | Yes | `info` |
+| `detector-priority` | Yes | — | Yes | `debug` |
 | `cicd-rules` | Yes | — | Yes | `true`; bundled CI/CD rules |
 | `custom-rule-file` | Yes | — | Yes | Empty; custom Falco rule file |
 | `config-file` | Yes | — | — | `src/syscall_ignore.config`; capture filtering |
 | `filters-config` | — | — | Yes | `src/filters.config`; report extraction filters |
 | `verbose` | Yes | Yes | Yes | `false`; action diagnostics |
 
-Start uses Falco-specific inputs only in live mode and Strato-specific inputs only in analyze mode. Falco rule files are evaluated in live mode or during offline analysis, not during Strato capture. See the [Start](start/action.yaml), [Stop](stop/action.yaml) and [Analyze](analyze/action.yaml) definitions for authoritative defaults.
+Start uses Detector inputs only in live mode and capture inputs only in analyze mode. Falco rule files are evaluated in live mode or during offline analysis, not during Strato capture. See the [Start](start/action.yaml), [Stop](stop/action.yaml) and [Analyze](analyze/action.yaml) definitions for authoritative defaults.
 
 ### Container images and versioning
 
@@ -199,15 +201,15 @@ Image inputs accept a repository **without** a tag or digest. Version inputs acc
 
 ```yaml
 with:
-  strato-image: ghcr.io/gccloudone-aurora-collab/falco-actions-strato
-  strato-version: '1.0.0'
-  falco-image: falcosecurity/falco
-  falco-version: '0.45.2'
+  capture-image: ghcr.io/gccloudone-aurora-collab/falco-actions-strato
+  capture-version: '1.0.0'
+  detector-image: falcosecurity/falco
+  detector-version: '0.45.2'
 ```
 
 To pin a container digest, replace the relevant version with `sha256:` followed by the actual 64-character hexadecimal digest. Use a verified digest for production deployments.
 
-Start resolves a mutable Strato tag to an immutable image reference and exposes it as the `strato-image-ref` output. Stop uses the capture container's image; any explicit Stop image/version override must resolve to the same image ID. Pass the Start output to Analyze to reuse that exact image during extraction. Without this handoff, Analyze uses the image recorded in capture metadata, falling back to its configured image/version for older captures. Local image IDs work only on the Docker host where the image was built; use registry digests across jobs.
+Start resolves a mutable Strato tag to an immutable image reference and exposes it as the `capture-image-ref` output. Stop uses the capture container's image; any explicit Stop image/version override must resolve to the same image ID. Pass the Start output to Analyze to reuse that exact image during extraction. Without this handoff, Analyze uses the image recorded in capture metadata, falling back to its configured image/version for older captures. Local image IDs work only on the Docker host where the image was built; use registry digests across jobs.
 
 Strato images must provide `dumpcalls` and `strato` on `PATH`, modern eBPF support, and the Falco events dissector. Falco images must provide a compatible `falco` executable. Capture and replay use the same Strato image. Offline extraction runs without network access or host privileges.
 
@@ -215,24 +217,24 @@ Strato images must provide `dumpcalls` and `strato` on `PATH`, modern eBPF suppo
 
 | Input | Accepted values | Controls |
 | --- | --- | --- |
-| `strato-log-level` | `noisy`, `debug`, `info`, `message`, `warning`, `critical`, `error` | Strato diagnostic messages during capture and applicable replay operations |
-| `falco-log-level` | `emergency`, `alert`, `critical`, `error`, `warning`, `notice`, `info`, `debug` | Falco engine diagnostics |
-| `falco-priority` | Same as Falco log levels | Minimum rule severity included in detection |
+| `capture-log-level` | `noisy`, `debug`, `info`, `message`, `warning`, `critical`, `error` | Strato diagnostic messages during capture and applicable replay operations |
+| `detector-log-level` | `emergency`, `alert`, `critical`, `error`, `warning`, `notice`, `info`, `debug` | Falco engine diagnostics |
+| `detector-priority` | Same as Falco log levels | Minimum rule severity included in detection |
 | `verbose` | `true`, `false` | Composite action diagnostics |
 
-For normal use, `strato-log-level: 'warning'`, `falco-log-level: 'info'` (or `'warning'` for quieter operation), `falco-priority: 'debug'` and `verbose: 'false'` are useful defaults. Raising Falco's minimum priority suppresses lower-priority findings; raising its diagnostic log level does not.
+For normal use, `capture-log-level: 'warning'`, `detector-log-level: 'info'` (or `'warning'` for quieter operation), `detector-priority: 'debug'` and `verbose: 'false'` are useful defaults. Raising Falco's minimum priority suppresses lower-priority findings; raising its diagnostic log level does not.
 
-Strato diagnostics are sent to stderr, keeping JSON evidence output separate. See [the replay helper](common/run_strato.sh).
+Strato diagnostics are sent to stderr, keeping JSON evidence output separate. See [the replay helper](common/extract_evidence.sh).
 
 ## Rules and filters
 
-### Falco security rules
+### Detection rules
 
-The actions load the standard Falco rules from the selected image and, by default, the bundled [CI/CD rules](rules/falco_cicd_rules.yaml). To load your own rule file, configure Start in live mode or Analyze in analyze mode:
+The actions load the standard Falco rules from the selected image and, by default, the bundled [CI/CD rules](rules/cicd_rules.yaml). To load your own rule file, configure Start in live mode or Analyze in analyze mode:
 
 ```yaml
 with:
-  custom-rule-file: '.github/falco/rules/custom_rules.yaml'
+  custom-rule-file: '.github/security/rules/custom_rules.yaml'
   cicd-rules: 'false'
 ```
 
@@ -322,7 +324,7 @@ These services may receive sensitive report contents, IPs or hashes. Enable them
 | --- | --- |
 | `Initialization issues during scap_init` | Runner kernel, BTF/eBPF support, privileges and Falco/Strato version. Avoid legacy Falco 0.39.x for the newer runner kernels. |
 | `manifest unknown` | Verify the repository and version together. Use `falcosecurity/falco`, not the legacy `falcosecurity/falco-no-driver`, for modern Falco releases. |
-| `Invalid Falco log level or priority` | Check both inputs for missing variables, empty strings or unsupported values. |
+| `Invalid detector log level or priority` | Check both inputs for missing variables, empty strings or unsupported values. |
 | `Sensor exited before capture was stopped` | Review sensor initialization logs; a running container alone does not prove engine readiness. |
 | `jq: parse error` during extraction | Check whether Strato diagnostic messages or other non-JSON text entered the extraction stream. |
 | Custom rule file not found | Check out the repository in the job where the rule is loaded and verify its path. |
@@ -330,26 +332,26 @@ These services may receive sensitive report contents, IPs or hashes. Enable them
 
 ## Development and testing
 
-The repository includes local composite-action regression workflows under [`.github/workflows`](.github/workflows), covering live mode, capture/replay, configuration, custom rules and reporting. Run the [container configuration workflow](.github/workflows/test-container-configuration.yaml) when changing image sources, versions or logging behavior. The workflow exercises both supported Ubuntu runner labels and passes the resolved capture image reference to Analyze.
+The repository includes local composite-action regression workflows under [`.github/workflows`](.github/workflows), covering live mode, capture/replay, configuration, custom rules and reporting. Run the [container configuration workflow](.github/workflows/test-container-configuration.yaml) when changing image sources, versions or logging behavior. The workflow builds the capture container, verifies capture and replay on `ubuntu-latest`, and exercises live detection on both supported Ubuntu runner labels.
 
 For local shell validation:
 
 ```bash
 bash test/test-resolve-image.sh
 bash -n common/resolve_image.sh
-bash -n common/run_strato.sh
+bash -n common/extract_evidence.sh
 ```
 
-The [Strato Dockerfile](containers/strato/Dockerfile) builds Stratoshark 1.0.0 CLI tools with Falco libraries 0.26.1, matching the default Falco 0.45.2 library version. It contains no Sysdig executable. The build pins the Stratoshark commit and verifies the Falco libraries archive checksum.
+The [Strato Dockerfile](containers/capture/Dockerfile) builds Stratoshark 1.0.0 CLI tools with Falco libraries 0.26.1, matching the default Falco 0.45.2 library version. It contains no Sysdig executable. The build pins the Stratoshark commit and verifies the Falco libraries archive checksum.
 
-After merging, run **Publish Strato Container** from `main` to create `ghcr.io/gccloudone-aurora-collab/falco-actions-strato:1.0.0`. Ensure the package is publicly readable before using it on unauthenticated runners. PR validation builds and uses a local image, so it does not require a prepublished package. Falco is consumed from the official distribution.
+After merging, run **Publish Capture Container** from `main` to create `ghcr.io/gccloudone-aurora-collab/falco-actions-strato:1.0.0`. Ensure the package is publicly readable before using it on unauthenticated runners. PR validation builds and uses a local image, so it does not require a prepublished package. Falco is consumed from the official distribution.
 
 ```bash
-docker build -t falco-actions-strato -f containers/strato/Dockerfile .
+docker build -t falco-actions-strato -f containers/capture/Dockerfile .
 docker run --rm falco-actions-strato --version
 ```
 
-This migration replaces `sysdig-image`, `sysdig-version`, `sysdig-image-ref` and `sysdig-log-level` with their `strato-*` equivalents. Remove `extract-chisels: true`; Sysdig Lua chisels and the old top-connections chisel summary are unsupported. DNS extraction remains best-effort from captured buffers, and container metadata may be absent: this image does not load a container metadata enrichment plugin. Executable hashes continue to be collected on the capture runner.
+This migration replaces `sysdig-image`, `sysdig-version`, `sysdig-image-ref` and `sysdig-log-level` with their `capture-*` equivalents. The former `strato-*` inputs also become `capture-*`, and `falco-*` inputs become `detector-*`. Remove `extract-chisels: true`; Sysdig Lua chisels and the old top-connections chisel summary are unsupported. DNS extraction remains best-effort from captured buffers, and container metadata may be absent: this image does not load a container metadata enrichment plugin. Executable hashes continue to be collected on the capture runner.
 
 ## Upstream and license
 

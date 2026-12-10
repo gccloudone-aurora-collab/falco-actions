@@ -36,18 +36,18 @@ validate_mode() {
 }
 
 # Strato and dumpcalls use Wireshark diagnostic levels, sent to stderr.
-validate_strato_log_level() {
-  case "$1" in noisy|debug|info|message|warning|critical|error) ;; *) echo '::error::Invalid Strato log level' >&2; return 1;; esac
+validate_capture_log_level() {
+  case "$1" in noisy|debug|info|message|warning|critical|error) ;; *) echo '::error::Invalid capture log level' >&2; return 1;; esac
 }
 
-resolve_strato_image() {
+resolve_capture_image() {
   local ref=$1 repository=$2 version=$3
   if [[ "$ref" =~ ^sha256:[a-f0-9]{64}$ ]]; then
     # Locally built images have no registry digest. Useful for PR validation.
     docker image inspect "$ref" >/dev/null || return 1
     printf '%s\n' "$ref"
   elif [[ -n "$ref" ]]; then
-    [[ "$ref" == *@sha256:* ]] || { echo '::error::Expected an immutable strato-image-ref' >&2; return 1; }
+    [[ "$ref" == *@sha256:* ]] || { echo '::error::Expected an immutable capture-image-ref' >&2; return 1; }
     ref=$(resolve_image "${ref%@*}" "${ref##*@}") || return 1
     pin_image "$ref"
   else
@@ -56,6 +56,6 @@ resolve_strato_image() {
   fi
 }
 
-validate_falco_level() {
-  case "$1" in emergency|alert|critical|error|warning|notice|info|debug) ;; *) echo '::error::Invalid Falco log level or priority' >&2; return 1;; esac
+validate_detector_level() {
+  case "$1" in emergency|alert|critical|error|warning|notice|info|debug) ;; *) echo '::error::Invalid detector log level or priority' >&2; return 1;; esac
 }

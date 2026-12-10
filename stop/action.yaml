@@ -1,18 +1,18 @@
-name: 'Falco Action Stop'
-description: 'Run Falco in a GitHub Action'
+name: 'Monitoring Stop'
+description: 'Monitor a GitHub Actions runner'
 author: 'The Falco Authors'
 inputs:
   mode:
     description: 'Stop action with a mode. Can be live or analyze'
     default: 'live'
-  strato-image:
-    description: 'Optional Strato repository; defaults to the capture container image'
+  capture-image:
+    description: 'Optional capture repository; defaults to the capture container image'
     default: ''
-  strato-version:
-    description: 'Optional Strato tag or digest; defaults to the capture container image'
+  capture-version:
+    description: 'Optional capture tag or digest; defaults to the capture container image'
     default: ''
-  strato-log-level:
-    description: 'Strato diagnostic log level during extraction'
+  capture-log-level:
+    description: 'Capture diagnostic log level during extraction'
     default: 'warning'
   verbose:
     description: 'Enable verbose logs'
@@ -28,20 +28,20 @@ runs:
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
       validate_mode "$MODE"
-  - name: Stop Falco or Strato containers
+  - name: Stop sensor container
     id: stop_sensor
     shell: bash
     env:
       MODE: ${{ inputs.mode }}
       VERBOSE: ${{ inputs.verbose }}
-      STRATO_IMAGE: ${{ inputs.strato-image }}
-      STRATO_VERSION: ${{ inputs.strato-version }}
-      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
+      CAPTURE_IMAGE: ${{ inputs.capture-image }}
+      CAPTURE_VERSION: ${{ inputs.capture-version }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
       ACTION_PATH: ${{ github.action_path }}
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
-      name=falco
-      [[ "$MODE" != analyze ]] || name=strato
+      name=detector
+      [[ "$MODE" != analyze ]] || name=capture
       if ! docker inspect "$name" >/dev/null 2>&1; then
         echo "::error::Expected sensor container $name was not found"
         exit 1
@@ -67,9 +67,9 @@ runs:
       fi
       if [[ "$MODE" == analyze ]]; then
         test -s /tmp/capture.scap
-        if [[ -n "$STRATO_IMAGE" || -n "$STRATO_VERSION" ]]; then
-          repository=${STRATO_IMAGE:-${image_ref%@*}}
-          version=${STRATO_VERSION:-${image_ref##*@}}
+        if [[ -n "$CAPTURE_IMAGE" || -n "$CAPTURE_VERSION" ]]; then
+          repository=${CAPTURE_IMAGE:-${image_ref%@*}}
+          version=${CAPTURE_VERSION:-${image_ref##*@}}
           requested=$(resolve_image "$repository" "$version")
           requested=$(pin_image "$requested")
           [[ "$(docker image inspect -f '{{.Id}}' "$requested")" == "$image_id" ]] || {
@@ -122,12 +122,12 @@ runs:
 
       python3 -m pip install -r $ACTION_PATH/../common/requirements.txt
       ls -al /tmp
-      # Falco events
-      if [[ -s /tmp/falco_events.json ]]; then
+      # Detection events
+      if [[ -s /tmp/detection_events.json ]]; then
         echo "Printing triggered rules in Job summary"
         echo "# Report Details" >> /tmp/report_output.md
-        echo "## Falco Events" >> /tmp/report_output.md
-        content=$(python3 $ACTION_PATH/../common/falco_events_to_md.py /tmp/falco_events.json /tmp/steps.json)
+        echo "## Detection Events" >> /tmp/report_output.md
+        content=$(python3 $ACTION_PATH/../common/events_to_md.py /tmp/detection_events.json /tmp/steps.json)
         echo "$content" >> /tmp/report_output.md
         cat /tmp/report_output.md
         cat /tmp/report_output.md >> $GITHUB_STEP_SUMMARY
@@ -149,15 +149,15 @@ runs:
     env:
       VERBOSE: ${{ inputs.verbose }}
       ACTION_PATH: ${{ github.action_path }}
-      STRATO_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
-      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
+      CAPTURE_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
+      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
     run: |
       if [[ "${VERBOSE}" == "true" ]]; then
         set -x
       fi
       PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
       PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
-      $ACTION_PATH/../common/run_strato.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
+      $ACTION_PATH/../common/extract_evidence.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
       cat /tmp/proc.txt | jq '."proc.exepath"' | tr -d "\"" | while read -r file; do
         if [ -f "$file" ]; then
             line=$(sha256sum "$file")

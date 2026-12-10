@@ -12,11 +12,11 @@ dns = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dns)
 
 
-class StratoEvidenceTests(unittest.TestCase):
+class EvidenceTests(unittest.TestCase):
     def test_selected_fields_preserve_escaped_values_and_missing_fields(self):
         values = {'proc.exepath': ['/tmp/a "quoted"\\file'], 'user.name': ['runner']}
         result = subprocess.run(
-            ['python3', str(ROOT / 'common/strato_json.py'), '%proc.exepath,%user.name,%fd.name'],
+            ['python3', str(ROOT / 'common/normalize_evidence.py'), '%proc.exepath,%user.name,%fd.name'],
             input=json.dumps([{'_source': {'layers': values}}]), text=True,
             capture_output=True, check=True)
         self.assertEqual(json.loads(result.stdout),
@@ -24,13 +24,13 @@ class StratoEvidenceTests(unittest.TestCase):
 
     def test_empty_evidence_is_valid(self):
         result = subprocess.run(
-            ['python3', str(ROOT / 'common/strato_json.py'), '%proc.exepath'],
+            ['python3', str(ROOT / 'common/normalize_evidence.py'), '%proc.exepath'],
             input='[]', text=True, capture_output=True, check=True)
         self.assertEqual(result.stdout, '')
 
     def test_malformed_evidence_fails(self):
         result = subprocess.run(
-            ['python3', str(ROOT / 'common/strato_json.py'), '%proc.exepath'],
+            ['python3', str(ROOT / 'common/normalize_evidence.py'), '%proc.exepath'],
             input='diagnostic text', text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
 
@@ -54,9 +54,9 @@ print('[{"_source":{"layers":{"proc.name":["touch"]}}}]')
             docker.chmod(0o755)
             import os
             env = dict(os.environ, PATH=f'{folder}:{os.environ["PATH"]}',
-                       STRATO_IMAGE_REF='sha256:' + 'a' * 64, ARGS_FILE=str(folder / 'args.json'))
+                       CAPTURE_IMAGE_REF='sha256:' + 'a' * 64, ARGS_FILE=str(folder / 'args.json'))
             filter_text = 'proc.name == "touch" and not (proc.name == "$(false)")'
-            command = ['bash', str(ROOT / 'common/run_strato.sh'), 'filter',
+            command = ['bash', str(ROOT / 'common/extract_evidence.sh'), 'filter',
                        '/tmp/capture.scap', filter_text, '%proc.name', str(folder / 'output')]
             subprocess.run(command, env=env, check=True)
             args = json.loads((folder / 'args.json').read_text())

@@ -4,7 +4,7 @@ on:
 name: Test Analyze Mode
 
 jobs:
-  test-falco:
+  test-monitoring:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -13,7 +13,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    - name: Start Falco
+    - name: Start monitoring
       uses: ./start
       with:
         mode: analyze
@@ -30,7 +30,7 @@ jobs:
         docker run --rm --privileged ubuntu cat /etc/shadow
         sleep 3
 
-    - name: Stop Falco
+    - name: Stop monitoring
       if: always()
       uses: ./stop
       with:
@@ -39,7 +39,7 @@ jobs:
 
   analyze:
     runs-on: ubuntu-latest
-    needs: test-falco
+    needs: test-monitoring
     permissions:
       contents: read
       actions: read

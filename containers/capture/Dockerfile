@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 # Stratoshark 1.0.0: build CLI tools and the Falco events dissector only.
 FROM debian:trixie-slim AS build
-ARG STRATOSHARK_COMMIT=f4f95f36ce2f7f397ff821878aecd209753e942f
-ARG FALCO_LIBS_VERSION=0.26.1
-ARG FALCO_LIBS_SHA256=4ded90e99fe0ecdd50d63395e8c9a2333cfe1d839dcf4fdbbcc2201cf44628f6
+ARG CAPTURE_SOURCE_COMMIT=f4f95f36ce2f7f397ff821878aecd209753e942f
+ARG CAPTURE_LIBS_VERSION=0.26.1
+ARG CAPTURE_LIBS_SHA256=4ded90e99fe0ecdd50d63395e8c9a2333cfe1d839dcf4fdbbcc2201cf44628f6
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates curl git cmake ninja-build pkg-config \
     clang-19 llvm-19 bpftool libbpf-dev libelf-dev zlib1g-dev \
@@ -13,12 +13,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-RUN curl -fsSL "https://github.com/falcosecurity/libs/archive/refs/tags/${FALCO_LIBS_VERSION}.tar.gz" -o libs.tar.gz \
-    && echo "${FALCO_LIBS_SHA256}  libs.tar.gz" | sha256sum -c - \
+RUN curl -fsSL "https://github.com/falcosecurity/libs/archive/refs/tags/${CAPTURE_LIBS_VERSION}.tar.gz" -o libs.tar.gz \
+    && echo "${CAPTURE_LIBS_SHA256}  libs.tar.gz" | sha256sum -c - \
     && mkdir libs && tar -xzf libs.tar.gz -C libs --strip-components=1 \
     && cmake -S libs -B libs-build -G Ninja \
        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local \
-       -DCMAKE_INSTALL_LIBDIR=lib -DFALCOSECURITY_LIBS_VERSION="${FALCO_LIBS_VERSION}" \
+       -DCMAKE_INSTALL_LIBDIR=lib -DFALCOSECURITY_LIBS_VERSION="${CAPTURE_LIBS_VERSION}" \
        -DBUILD_SHARED_LIBS=ON -DUSE_BUNDLED_DEPS=OFF \
        -DCREATE_TEST_TARGETS=OFF -DBUILD_LIBSCAP_EXAMPLES=OFF \
        -DBUILD_LIBSINSP_EXAMPLES=OFF -DBUILD_LIBSCAP_MODERN_BPF=ON \
@@ -27,9 +27,9 @@ RUN curl -fsSL "https://github.com/falcosecurity/libs/archive/refs/tags/${FALCO_
     && cmake --build libs-build --parallel 2 \
     && cmake --install libs-build && ldconfig
 RUN git init wireshark && git -C wireshark remote add origin https://github.com/wireshark/wireshark.git \
-    && git -C wireshark fetch --depth=1 origin "${STRATOSHARK_COMMIT}" \
+    && git -C wireshark fetch --depth=1 origin "${CAPTURE_SOURCE_COMMIT}" \
     && git -C wireshark checkout --detach FETCH_HEAD \
-    && test "$(git -C wireshark rev-parse HEAD)" = "${STRATOSHARK_COMMIT}" \
+    && test "$(git -C wireshark rev-parse HEAD)" = "${CAPTURE_SOURCE_COMMIT}" \
     && cmake -S wireshark -B ws-build -G Ninja \
        -DCMAKE_BUILD_TYPE=Release -DBUILD_wireshark=OFF -DBUILD_tshark=OFF \
        -DBUILD_stratoshark=ON -DBUILD_strato=ON -DBUILD_dumpcalls=ON \
@@ -37,15 +37,15 @@ RUN git init wireshark && git -C wireshark remote add origin https://github.com/
     && cmake --build ws-build --parallel 2 --target strato dumpcalls falco-events
 # Collect runtime binaries, dissectors and their shared-library dependencies.
 # Keep the build-tree layout so Strato can discover its Falco events plugin.
-RUN mkdir -p /runtime/opt/strato /runtime/usr/local/lib \
-    && cp -aL ws-build/run/. /runtime/opt/strato/ \
+RUN mkdir -p /runtime/opt/capture /runtime/usr/local/lib \
+    && cp -aL ws-build/run/. /runtime/opt/capture/ \
     && cp -a /usr/local/lib/*.so* /runtime/usr/local/lib/ \
-    && find /runtime/opt/strato /usr/local/lib -type f \
+    && find /runtime/opt/capture /usr/local/lib -type f \
        \( -name '*.so*' -o -name strato -o -name dumpcalls \) \
        -exec ldd {} \; > /tmp/ldd.txt \
     && awk '/=> \/|^\s*\// {for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' /tmp/ldd.txt \
        | sort -u | xargs -r -I '{}' cp --parents -L '{}' /runtime/ \
-    && cp /src/wireshark/COPYING /runtime/opt/strato/COPYING
+    && cp /src/wireshark/COPYING /runtime/opt/capture/COPYING
 
 FROM debian:trixie-slim
 LABEL org.opencontainers.image.title="Strato capture and analysis" \
@@ -53,8 +53,8 @@ LABEL org.opencontainers.image.title="Strato capture and analysis" \
       org.opencontainers.image.version="1.0.0" \
       org.opencontainers.image.licenses="GPL-2.0-or-later"
 COPY --from=build /runtime/ /
-ENV PATH="/opt/strato:/opt/strato/extcap/stratoshark:$PATH" \
-    LD_LIBRARY_PATH="/opt/strato:/usr/local/lib" \
+ENV PATH="/opt/capture:/opt/capture/extcap/stratoshark:$PATH" \
+    LD_LIBRARY_PATH="/opt/capture:/usr/local/lib" \
     STRATOSHARK_RUN_FROM_BUILD_DIRECTORY=1
 STOPSIGNAL SIGINT
 ENTRYPOINT ["strato"]

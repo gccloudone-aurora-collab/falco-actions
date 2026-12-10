@@ -1,4 +1,4 @@
-name: Publish Strato Container
+name: Publish Capture Container
 on:
   workflow_dispatch:
 permissions:
@@ -13,12 +13,12 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Build Strato image
-        run: docker build -t strato-release -f containers/strato/Dockerfile .
+      - name: Build capture image
+        run: docker build -t capture-release -f containers/capture/Dockerfile .
       - name: Check CLI and event dissector
         run: |
-          docker run --rm strato-release --version
-          docker run --rm strato-release -G fields | grep -F 'proc.exepath'
+          docker run --rm capture-release --version
+          docker run --rm capture-release -G fields | grep -F 'proc.exepath'
       - name: Publish versioned image
         env:
           GHCR_TOKEN: ${{ github.token }}
@@ -26,7 +26,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          version=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' strato-release)
+          version=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' capture-release)
           image="ghcr.io/${OWNER,,}/falco-actions-strato:$version"
-          docker tag strato-release "$image"
+          docker tag capture-release "$image"
           docker push "$image"
