@@ -35,8 +35,25 @@ validate_mode() {
   case "$1" in live|analyze) ;; *) echo '::error::mode must be live or analyze' >&2; return 1;; esac
 }
 
-validate_sysdig_log_level() {
-  case "$1" in trace|debug|info|warning|error|critical) ;; *) echo '::error::Invalid Sysdig log level' >&2; return 1;; esac
+# Strato and dumpcalls use Wireshark diagnostic levels, sent to stderr.
+validate_strato_log_level() {
+  case "$1" in noisy|debug|info|message|warning|critical|error) ;; *) echo '::error::Invalid Strato log level' >&2; return 1;; esac
+}
+
+resolve_strato_image() {
+  local ref=$1 repository=$2 version=$3
+  if [[ "$ref" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+    # Locally built images have no registry digest. Useful for PR validation.
+    docker image inspect "$ref" >/dev/null || return 1
+    printf '%s\n' "$ref"
+  elif [[ -n "$ref" ]]; then
+    [[ "$ref" == *@sha256:* ]] || { echo '::error::Expected an immutable strato-image-ref' >&2; return 1; }
+    ref=$(resolve_image "${ref%@*}" "${ref##*@}") || return 1
+    pin_image "$ref"
+  else
+    ref=$(resolve_image "$repository" "$version") || return 1
+    pin_image "$ref"
+  fi
 }
 
 validate_falco_level() {

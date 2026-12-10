@@ -11,16 +11,16 @@ inputs:
   falco-priority:
     description: 'Minimum Falco rule priority'
     default: 'debug'
-  sysdig-image:
-    description: 'Sysdig OCI repository (without tag or digest)'
-    default: 'ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf'
-  sysdig-log-level:
-    description: 'Sysdig internal diagnostic log level'
+  strato-image:
+    description: 'Strato OCI repository (without tag or digest)'
+    default: 'ghcr.io/gccloudone-aurora-collab/falco-actions-strato'
+  strato-log-level:
+    description: 'Strato internal diagnostic log level'
     default: 'warning'
-  sysdig-version:
-    description: 'Sysdig tag or SHA256 digest'
-    default: 'latest'
-  sysdig-image-ref:
+  strato-version:
+    description: 'Strato tag or SHA256 digest'
+    default: '1.0.0'
+  strato-image-ref:
     description: 'Optional immutable image reference emitted by start; overrides image/version'
     default: ''
   cicd-rules:
@@ -61,7 +61,7 @@ inputs:
     default: true
     required: false
   extract-chisels:
-    description: 'Extract chisels'
+    description: 'Removed: Strato does not support Sysdig Lua chisels; must remain false'
     type: boolean
     default: false
     required: false
@@ -93,6 +93,16 @@ inputs:
 runs:
   using: 'composite'
   steps:
+  - name: Validate extraction options
+    shell: bash
+    env:
+      EXTRACT_CHISELS: ${{ inputs.extract-chisels }}
+    run: |
+      if [[ "$EXTRACT_CHISELS" == true ]]; then
+        echo '::error::extract-chisels is unsupported by Strato. Remove this input or set it to false.'
+        exit 1
+      fi
+
   - name: Download capture
     uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
     with:
@@ -106,30 +116,27 @@ runs:
       name: hashes
       path: /tmp
   
-  - name: Resolve Sysdig replay image
+  - name: Resolve Strato replay image
     id: replay_image
     shell: bash
     env:
-      SYSDIG_IMAGE: ${{ inputs.sysdig-image }}
-      SYSDIG_VERSION: ${{ inputs.sysdig-version }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
-      REQUESTED_REF: ${{ inputs.sysdig-image-ref }}
+      STRATO_IMAGE: ${{ inputs.strato-image }}
+      STRATO_VERSION: ${{ inputs.strato-version }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
+      REQUESTED_REF: ${{ inputs.strato-image-ref }}
       ACTION_PATH: ${{ github.action_path }}
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_sysdig_log_level "$SYSDIG_LOG_LEVEL"
-      if [[ -n "$REQUESTED_REF" ]]; then
-        [[ "$REQUESTED_REF" == *@sha256:* ]] || { echo '::error::Expected digest-pinned sysdig-image-ref'; exit 1; }
-        ref=$(resolve_image "${REQUESTED_REF%@*}" "${REQUESTED_REF##*@}")
-      else
-        ref=$(resolve_image "$SYSDIG_IMAGE" "$SYSDIG_VERSION")
+      validate_strato_log_level "$STRATO_LOG_LEVEL"
+      if [[ -z "$REQUESTED_REF" && -f /tmp/capture-metadata.json ]]; then
+        REQUESTED_REF=$(jq -r '.strato_image_ref // empty' /tmp/capture-metadata.json)
       fi
-      ref=$(pin_image "$ref")
+      ref=$(resolve_strato_image "$REQUESTED_REF" "$STRATO_IMAGE" "$STRATO_VERSION")
       printf 'image-ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
       if [[ -f /tmp/capture-metadata.json ]]; then
-        recorded=$(jq -r '.sysdig_image_ref // empty' /tmp/capture-metadata.json)
+        recorded=$(jq -r '.strato_image_ref // empty' /tmp/capture-metadata.json)
         if [[ "$recorded" != "$ref" ]]; then
-          echo '::warning::Replay image differs from recorded capture image; verify compatibility or pass sysdig-image-ref from start'
+          echo '::warning::Replay image differs from recorded capture image; verify compatibility or pass strato-image-ref from start'
         fi
       fi
   - name: Start Falco in capture mode
@@ -185,103 +192,81 @@ runs:
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      SYSDIG_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
       FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
       fi
-      OUTBOUND_FILTER="(((evt.type = connect and evt.dir=<) or (evt.type in (sendto,sendmsg,sendmmsg) and evt.dir=< and fd.l4proto != tcp and fd.connected=false and fd.name_changed=true)) and (fd.typechar = 4 or fd.typechar = 6) and (fd.ip != \"0.0.0.0\" and fd.net != \"127.0.0.0/8\" and not fd.snet in (\"10.0.0.0/8\", \"172.16.0.0/12\", \"192.168.0.0/16\")))" 
-      CUSTOM_FILTERS=$(jq -r '.outbound_connections // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | sed "s/'/\"/g" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+      OUTBOUND_FILTER='evt.type in {"connect", "sendto", "sendmsg", "sendmmsg"} and fd.sip and not (fd.sip.v4 in {0.0.0.0, 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16})'
+      CUSTOM_FILTERS=$(jq -r '.outbound_connections // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
       if [ "${{ inputs.verbose }}" = "true" ]; then
         echo "Custom filters: $CUSTOM_FILTERS"
       fi
       OUTBOUND_OUTPUT="%fd.sip,%fd.sport,%proc.name,%proc.exepath,%user.name"
-      ${{github.action_path}}/../common/run_sysdig.sh filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "/tmp/outbound.txt"
+      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "/tmp/outbound.txt"
 
   - name: Extract written files
     if: ${{ inputs.extract-written-files == 'true' }}
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      SYSDIG_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
       FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
       fi
-      FILE_WRITTEN_FILTER="evt.type in (open,openat,openat2) and evt.is_open_write=true and fd.typechar=\"f\" and fd.num>=0"
-      CUSTOM_FILTERS=$(jq -r '.written_files // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | sed "s/'/\"/g" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+      FILE_WRITTEN_FILTER='evt.type in {"open", "openat", "openat2"} and evt.is_open_write == 1 and fd.typechar == "f" and fd.num >= 0'
+      CUSTOM_FILTERS=$(jq -r '.written_files // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
       if [ "${{ inputs.verbose }}" = "true" ]; then
         echo "Custom filters: $CUSTOM_FILTERS"
       fi
-      FILE_WRITTEN_OUTPUT="%fd.name,%proc.name,%proc.exepath,%proc.pexepath,%user.name"
-      ${{github.action_path}}/../common/run_sysdig.sh filter "/tmp/capture.scap" "$FILE_WRITTEN_FILTER $CUSTOM_FILTERS" "$FILE_WRITTEN_OUTPUT" "/tmp/files_written.txt"
+      FILE_WRITTEN_OUTPUT="%fd.name,%proc.name,%proc.exepath,%proc.aexepath.1,%user.name"
+      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$FILE_WRITTEN_FILTER $CUSTOM_FILTERS" "$FILE_WRITTEN_OUTPUT" "/tmp/files_written.txt"
 
   - name: Extract processes information
     if: ${{ inputs.extract-processes == 'true' }}
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      SYSDIG_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
       FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
       fi
-      PROC_FILTER="evt.type in (execve, execveat) and evt.dir=< and evt.arg.res=0"
-      CUSTOM_FILTERS=$(jq -r '.processes // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | sed "s/'/\"/g" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+      PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
+      CUSTOM_FILTERS=$(jq -r '.processes // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
       if [ "${{ inputs.verbose }}" = "true" ]; then
         echo "Custom filters: $CUSTOM_FILTERS"
       fi
-      PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.pname,%proc.pexepath,%user.name"
-      ${{github.action_path}}/../common/run_sysdig.sh filter "/tmp/capture.scap" "$PROC_FILTER $CUSTOM_FILTERS" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
-
-  - name: Extract chisels information for summary
-    if: ${{ inputs.extract-chisels == 'true' }}
-    shell: bash
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      SYSDIG_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
-      FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
-    run: |
-      if [ "$VERBOSE" = "true" ]; then
-        set -x
-      fi
-      ${{github.action_path}}/../common/run_sysdig.sh chisel "/tmp/capture.scap" "udp_extract.lua" "/tmp/udp_extract.txt"
-      ${{github.action_path}}/../common/run_sysdig.sh chisel "/tmp/capture.scap" "topconns.lua" "/tmp/top_connection.txt"
-      ${{github.action_path}}/../common/run_sysdig.sh chisel "/tmp/capture.scap" "topprocs_net.lua" "/tmp/topprocs_net.txt"
+      PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
+      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$PROC_FILTER $CUSTOM_FILTERS" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
 
   - name: Extract DNS domains
     if: ${{ inputs.extract-dns == 'true' }}
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      SYSDIG_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
       FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
       fi
-      DNS_FILTER="evt.type in (recvmsg,read,recv,recvfrom) and fd.rport=53 and fd.l4proto=udp"
+      DNS_FILTER='evt.type in {"recvmsg", "read", "recv", "recvfrom"} and fd.rport == 53 and fd.l4proto == "udp"'
       DNS_OUTPUT="%evt.buffer"
-      ${{github.action_path}}/../common/run_sysdig.sh filter "/tmp/capture.scap" "$DNS_FILTER" "$DNS_OUTPUT" "/tmp/buffers.txt"
+      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$DNS_FILTER" "$DNS_OUTPUT" "/tmp/buffers.txt"
       if [[ ! -s /tmp/buffers.txt ]]; then
         echo "Warning: No contacted DNS domains found"
         exit 0
       fi
-      cat /tmp/buffers.txt | grep -o -E "[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*(\.[a-zA-Z]{2,})" | grep -E -v "NULL" | grep -E -v "ns." | grep -E -v "\->" | grep -E -v "evt.buffer" | sort | uniq > /tmp/dns_extract.txt
-      if [[ "${{ inputs.verbose }}" == "true" ]]; then
-        echo "Extracted DNS domains" && cat /tmp/dns_extract.txt
-      fi
-      while read -r line; do
-        echo "{ \"domain\": \"$line\" }"
-      done < /tmp/dns_extract.txt > /tmp/dns_extract_json.txt
+      python3 "${{ github.action_path }}/../common/dns_domains.py" < /tmp/buffers.txt > /tmp/dns_extract_json.txt
   
   # Executable hashes are generated on the capture runner by stop.
   # Do not overwrite the downloaded hashes with files from this runner.
@@ -290,16 +275,16 @@ runs:
     shell: bash
     env:
       VERBOSE: ${{ inputs.verbose }}
-      SYSDIG_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      STRATO_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
       FILTERS_CONFIG: ${{ steps.start_falco.outputs.config_file }}
     run: |
       if [ "$VERBOSE" = "true" ]; then
         set -x
       fi
-      CONTAINER_FILTER="evt.type=container"
+      CONTAINER_FILTER='container.id and container.id != "host"'
       CONTAINER_OUTPUT="%container.name,%container.image.repository"
-      ${{github.action_path}}/../common/run_sysdig.sh filter "/tmp/capture.scap" "$CONTAINER_FILTER" "$CONTAINER_OUTPUT" "/tmp/containers.txt"
+      ${{github.action_path}}/../common/run_strato.sh filter "/tmp/capture.scap" "$CONTAINER_FILTER" "$CONTAINER_OUTPUT" "/tmp/containers.txt"
       if [[ -s /tmp/containers.txt ]]; then
         sort -u -o /tmp/containers.txt /tmp/containers.txt
         echo "Sorted /tmp/containers.txt"
@@ -432,12 +417,6 @@ runs:
           python3 ${{github.action_path}}/src/json_to_md.py /tmp/hashes.txt >> /tmp/report_output.md
         fi
       fi  
-
-      # Top Connections
-      if [[ -s /tmp/top_connection.txt ]]; then
-        echo "## Top Connections" >> /tmp/report_output.md
-        python3 ${{github.action_path}}/src/capture_to_md.py /tmp/top_connection.txt >> /tmp/report_output.md
-      fi
 
       echo "" >> /tmp/report_output.md
 

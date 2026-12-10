@@ -5,14 +5,14 @@ inputs:
   mode:
     description: 'Stop action with a mode. Can be live or analyze'
     default: 'live'
-  sysdig-image:
-    description: 'Optional Sysdig repository; defaults to the capture container image'
+  strato-image:
+    description: 'Optional Strato repository; defaults to the capture container image'
     default: ''
-  sysdig-version:
-    description: 'Optional Sysdig tag or digest; defaults to the capture container image'
+  strato-version:
+    description: 'Optional Strato tag or digest; defaults to the capture container image'
     default: ''
-  sysdig-log-level:
-    description: 'Sysdig diagnostic log level during extraction'
+  strato-log-level:
+    description: 'Strato diagnostic log level during extraction'
     default: 'warning'
   verbose:
     description: 'Enable verbose logs'
@@ -28,20 +28,20 @@ runs:
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
       validate_mode "$MODE"
-  - name: Stop Falco or Sysdig containers
+  - name: Stop Falco or Strato containers
     id: stop_sensor
     shell: bash
     env:
       MODE: ${{ inputs.mode }}
       VERBOSE: ${{ inputs.verbose }}
-      SYSDIG_IMAGE: ${{ inputs.sysdig-image }}
-      SYSDIG_VERSION: ${{ inputs.sysdig-version }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      STRATO_IMAGE: ${{ inputs.strato-image }}
+      STRATO_VERSION: ${{ inputs.strato-version }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
       ACTION_PATH: ${{ github.action_path }}
     run: |
       source "$ACTION_PATH/../common/resolve_image.sh"
       name=falco
-      [[ "$MODE" != analyze ]] || name=sysdig
+      [[ "$MODE" != analyze ]] || name=strato
       if ! docker inspect "$name" >/dev/null 2>&1; then
         echo "::error::Expected sensor container $name was not found"
         exit 1
@@ -67,9 +67,9 @@ runs:
       fi
       if [[ "$MODE" == analyze ]]; then
         test -s /tmp/capture.scap
-        if [[ -n "$SYSDIG_IMAGE" || -n "$SYSDIG_VERSION" ]]; then
-          repository=${SYSDIG_IMAGE:-${image_ref%@*}}
-          version=${SYSDIG_VERSION:-${image_ref##*@}}
+        if [[ -n "$STRATO_IMAGE" || -n "$STRATO_VERSION" ]]; then
+          repository=${STRATO_IMAGE:-${image_ref%@*}}
+          version=${STRATO_VERSION:-${image_ref##*@}}
           requested=$(resolve_image "$repository" "$version")
           requested=$(pin_image "$requested")
           [[ "$(docker image inspect -f '{{.Id}}' "$requested")" == "$image_id" ]] || {
@@ -78,7 +78,7 @@ runs:
         fi
         echo "image-ref=$image_ref" >> "$GITHUB_OUTPUT"
       fi
-  
+
   - name: Retrieve Job Info using GitHub API
     shell: bash
     if: ${{ inputs.mode == 'live' }}
@@ -93,9 +93,9 @@ runs:
       curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" \
         -H "Accept: application/vnd.github.v3+json" \
         https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs > jobs.json
-      
+
       cat jobs.json
-      
+
       # Parse JSON and retrieve step info with timestamps
       echo "Job details:"
       jq -c '.jobs[] | {job_id: .id, job_name: .name, steps: .steps[] | {name: .name, started_at: .started_at, completed_at: .completed_at, status: .status}}' jobs.json > steps.json
@@ -132,7 +132,7 @@ runs:
         cat /tmp/report_output.md
         cat /tmp/report_output.md >> $GITHUB_STEP_SUMMARY
       fi
-  
+
   - name: Upload Capture for Analyze mode
     if: ${{ inputs.mode == 'analyze' }}
     uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -149,15 +149,15 @@ runs:
     env:
       VERBOSE: ${{ inputs.verbose }}
       ACTION_PATH: ${{ github.action_path }}
-      SYSDIG_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
-    run: |      
+      STRATO_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
+    run: |
       if [[ "${VERBOSE}" == "true" ]]; then
         set -x
       fi
-      PROC_FILTER="evt.type in (execve, execveat) and evt.dir=< and evt.arg.res=0"
-      PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.pname,%proc.pexepath,%user.name"
-      $ACTION_PATH/../common/run_sysdig.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
+      PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
+      PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
+      $ACTION_PATH/../common/run_strato.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
       cat /tmp/proc.txt | jq '."proc.exepath"' | tr -d "\"" | while read -r file; do
         if [ -f "$file" ]; then
             line=$(sha256sum "$file")
@@ -166,7 +166,7 @@ runs:
             echo "{ \"sha256\": \"$sha\", \"filename\": \"$file\" }"
         else
             echo "Warning: File $file does not exist anymore when extracting its SHA256 hash" >&2
-        fi 
+        fi
       done > /tmp/hashes.txt
 
       sort -u -o /tmp/hashes.txt /tmp/hashes.txt

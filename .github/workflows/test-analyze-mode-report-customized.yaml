@@ -50,6 +50,5 @@ jobs:
       uses: ./analyze
       with:
         extract-written-files: true
-        extract-chisels: true
         extract-hashes: true
 

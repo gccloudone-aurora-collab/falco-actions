@@ -15,22 +15,25 @@ inputs:
   falco-priority:
     description: 'Minimum Falco rule priority'
     default: 'debug'
-  sysdig-image:
-    description: 'Sysdig OCI repository (without tag or digest)'
-    default: 'ghcr.io/gccloudone-aurora-collab/sysdig-modern-bpf'
-  sysdig-log-level:
-    description: 'Sysdig internal diagnostic log level'
+  strato-image:
+    description: 'Strato OCI repository (without tag or digest)'
+    default: 'ghcr.io/gccloudone-aurora-collab/falco-actions-strato'
+  strato-image-ref:
+    description: 'Optional immutable image reference; a local image ID is accepted for testing'
+    default: ''
+  strato-log-level:
+    description: 'Strato internal diagnostic log level'
     default: 'warning'
-  falco-version: 
+  falco-version:
     description: 'Falco version to use'
     type: string
     required: false
     default: '0.45.2'
-  sysdig-version: 
-    description: 'Sysdig version to use'
+  strato-version:
+    description: 'Strato version to use'
     type: string
     required: false
-    default: 'latest'
+    default: '1.0.0'
   config-file:
     description: 'Start action with a config file. Only used in analyze mode'
     type: string
@@ -51,7 +54,7 @@ inputs:
     required: false
     default: 'false'
 outputs:
-  sysdig-image-ref:
+  strato-image-ref:
     description: 'Immutable image reference used for capture; pass to analyze'
     value: ${{ steps.capture.outputs.image-ref }}
 runs:
@@ -127,16 +130,17 @@ runs:
       fi
 
       docker logs falco
-  
-  - name: Start Sysdig capture
+
+  - name: Start Strato capture
     id: capture
     if: ${{ inputs.mode == 'analyze' }}
     env:
       VERBOSE: ${{ inputs.verbose }}
       CONFIG_FILE: ${{ inputs.config-file }}
-      SYSDIG_IMAGE: ${{ inputs.sysdig-image }}
-      SYSDIG_VERSION: ${{ inputs.sysdig-version }}
-      SYSDIG_LOG_LEVEL: ${{ inputs.sysdig-log-level }}
+      STRATO_IMAGE: ${{ inputs.strato-image }}
+      STRATO_VERSION: ${{ inputs.strato-version }}
+      REQUESTED_REF: ${{ inputs.strato-image-ref }}
+      STRATO_LOG_LEVEL: ${{ inputs.strato-log-level }}
       ACTION_PATH: ${{ github.action_path }}
     shell: bash
     run: |
@@ -144,8 +148,8 @@ runs:
         set -x
       fi
 
-      IGNORE_FILTER_FOLDER=${{github.action_path}}/src
-      
+      IGNORE_FILTER_FOLDER="$ACTION_PATH/src"
+
       if [ "$CONFIG_FILE" != "src/syscall_ignore.config" ]; then
         echo "Using custom config file $CONFIG_FILE"
       else
@@ -160,11 +164,11 @@ runs:
 
       if [[ "$VERBOSE" == "true" ]]; then
         echo "Config File:"
-        cat $CONFIG_FILE
+        cat "$CONFIG_FILE"
       fi
 
       echo "Creating ignore filters"
-      IGNORE_SYSCALLS_FILTER="and not evt.type in ( $(jq -r -f $IGNORE_FILTER_FOLDER/ignore_syscalls.jq $CONFIG_FILE) ) "
+      IGNORE_SYSCALLS_FILTER="and not evt.type in ( $(jq -r -f "$IGNORE_FILTER_FOLDER/ignore_syscalls.jq" "$CONFIG_FILE") ) "
 
       if [[ "$VERBOSE" == "true" ]]; then
         echo "Ignored Syscalls:"
@@ -172,50 +176,49 @@ runs:
       fi
 
       source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_sysdig_log_level "$SYSDIG_LOG_LEVEL"
-      FULL_IMAGE=$(resolve_image "$SYSDIG_IMAGE" "$SYSDIG_VERSION")
-      FULL_IMAGE=$(pin_image "$FULL_IMAGE")
+      validate_strato_log_level "$STRATO_LOG_LEVEL"
+      FULL_IMAGE=$(resolve_strato_image "$REQUESTED_REF" "$STRATO_IMAGE" "$STRATO_VERSION")
       sudo rm -f /tmp/capture.scap /tmp/capture-metadata.json /tmp/proc.txt /tmp/hashes.txt
-      echo "Creating Sysdig container: $FULL_IMAGE"
-      docker run -d --name sysdig --privileged \
-        -v /var/run/docker.sock:/host/var/run/docker.sock \
-        -v /dev:/host/dev -v /proc:/host/proc:ro \
-        -v /boot:/host/boot:ro \
-        -v /lib/modules:/host/lib/modules:ro \
-        -v /usr:/host/usr:ro \
+      echo "Creating Strato container: $FULL_IMAGE"
+      docker run -d --name strato --privileged --pid=host --network=host \
+        --stop-signal SIGINT \
+        -e HOST_ROOT=/host \
+        -v /proc:/host/proc:ro \
+        -v /etc:/host/etc:ro \
+        -v /sys:/sys:ro \
         -v /tmp:/tmp \
-        --entrypoint sysdig \
-        --net=host "$FULL_IMAGE" \
-        --modern-bpf --log-level "$SYSDIG_LOG_LEVEL" -w /tmp/capture.scap --snaplen=256 \
-        "not evt.type in (switch) $IGNORE_SYSCALLS_FILTER"
-        echo "Sysdig started"
+        --entrypoint dumpcalls "$FULL_IMAGE" \
+        --extcap-interface=modern_bpf --capture --fifo=/tmp/capture.scap \
+        --log-level "$STRATO_LOG_LEVEL" \
+        --extcap-capture-filter "not evt.type in (switch) $IGNORE_SYSCALLS_FILTER"
+        echo "Strato started"
 
-      # Ensure Sysdig container is running
+      # Ensure Strato container is running
       for i in {1..30}; do
-        if [[ "$(docker inspect -f '{{.State.Running}}' sysdig 2>/dev/null)" != "true" ]]; then
+        if [[ "$(docker inspect -f '{{.State.Running}}' strato 2>/dev/null)" != "true" ]]; then
           break
         fi
 
         if [[ -s /tmp/capture.scap ]]; then
-          echo "Sysdig capture is ready"
+          echo "Strato capture is ready"
           break
         fi
 
         sleep 1
       done
 
-      if [[ "$(docker inspect -f '{{.State.Running}}' sysdig 2>/dev/null)" != "true" ]] \
+      if [[ "$(docker inspect -f '{{.State.Running}}' strato 2>/dev/null)" != "true" ]] \
         || [[ ! -s /tmp/capture.scap ]]; then
-        echo "::error::Sysdig failed to initialize capture"
-        docker logs sysdig || true
-        docker inspect sysdig --format '{{json .State}}' || true
+        echo "::error::Strato failed to initialize capture"
+        docker logs strato || true
+        docker inspect strato --format '{{json .State}}' || true
         exit 1
       fi
 
-      if ! docker ps --filter "name=sysdig" --filter "status=running" | grep -q sysdig; then
-        echo "Sysdig container failed to start"
+      if ! docker ps --filter "name=strato" --filter "status=running" | grep -q strato; then
+        echo "Strato container failed to start"
 
-        echo "::group::Sysdig Diagnostics"
+        echo "::group::Strato Diagnostics"
 
         echo "=== Host Kernel ==="
         uname -a
@@ -224,26 +227,26 @@ runs:
         docker ps -a
 
         echo "=== Container State ==="
-        docker inspect sysdig --format '{{json .State}}' || true
+        docker inspect strato --format '{{json .State}}' || true
 
         echo "=== Container Logs ==="
-        docker logs sysdig || true
+        docker logs strato || true
 
         echo "=== Kernel Logs ==="
         sudo dmesg | tail -100 || true
 
         echo "::endgroup::"
 
-        docker rm -f sysdig || true
+        docker rm -f strato || true
         exit 1
       fi
 
       printf 'image-ref=%s\n' "$FULL_IMAGE" >> "$GITHUB_OUTPUT"
-      jq -n --arg image "$FULL_IMAGE" --arg level "$SYSDIG_LOG_LEVEL" \
+      jq -n --arg image "$FULL_IMAGE" --arg level "$STRATO_LOG_LEVEL" \
         --arg kernel "$(uname -r)" \
-        '{schema_version:1,sysdig_image_ref:$image,sysdig_log_level:$level,kernel_version:$kernel,capture_engine:"modern_bpf",snaplen:256}' \
+        '{schema_version:2,strato_image_ref:$image,strato_log_level:$level,kernel_version:$kernel,capture_engine:"modern_bpf",capture_tool:"dumpcalls"}' \
         > /tmp/capture-metadata.json
       if [[ "$VERBOSE" == "true" ]]; then
         docker ps -a
-        docker logs sysdig
+        docker logs strato
       fi
