@@ -1,43 +1,58 @@
 import json
-import os
 import sys
 import click
 
-# Transform generic JSON objects to Markdown tables
+
+def format_value(value):
+    if value is None:
+        return "N/A"
+
+    return (
+        str(value)
+        .replace("|", r"\|")
+        .replace("\r", "")
+        .replace("\n", " ")
+    )
+
+
 @click.command()
-@click.argument('file_input', type=click.Path(exists=True))
+@click.argument("file_input", type=click.Path(exists=True))
 def main(file_input):
-
-    with open(file_input, 'r') as f:
-        lines = f.readlines()
-
-    # Parse the first line to get the headers of the table (keys)
     try:
-        first_json = json.loads(lines[0].strip())
-        headers = list(first_json.keys())
-    except Exception as e:
-        print(f"Error parsing JSON header: {e}", file=sys.stderr)
-        print("Exiting ...", file=sys.stderr)
-        exit(1)
+        with open(file_input, "r", encoding="utf-8") as f:
+            records = [
+                json.loads(line)
+                for line in f
+                if line.strip()
+            ]
 
-    # Create the markdown table header
-    output = []
-    output.append("| " + " | ".join(headers) + " |")
-    output.append("| " + " | ".join(["---"] * len(headers)) + " |")
+        if not records:
+            return
 
-    # Iterate through all the lines and add the values to the table
-    for line in lines:
-        try:
-            json_obj = json.loads(line.strip())
-            row = "| " + " | ".join(str(json_obj[key]) for key in headers) + " |"
-            output.append(row)
-        except Exception as e:
-            print(f"Error parsing JSON: {e}", file=sys.stderr)
-            print("Exiting ...", file=sys.stderr)
-            exit(1)
+        # Collect all fields across all records.
+        headers = list(
+            dict.fromkeys(
+                key
+                for record in records
+                for key in record
+            )
+        )
 
-    for line in output:
-        print(line)
+        print("| " + " | ".join(headers) + " |")
+        print("| " + " | ".join(["---"] * len(headers)) + " |")
+
+        for record in records:
+            values = [
+                format_value(record.get(key))
+                for key in headers
+            ]
+
+            print("| " + " | ".join(values) + " |")
+
+    except (OSError, ValueError, TypeError) as e:
+        print(f"Error generating Markdown report: {e}", file=sys.stderr)
+        sys.exit(1)
+
 
 if __name__ == "__main__":
     main()
