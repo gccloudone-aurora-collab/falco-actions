@@ -90,16 +90,20 @@ jobs:
 
       - name: Verify capture and report contents
         run: |
+          set -euo pipefail
+
           test -s /tmp/capture.scap
           test -s /tmp/report_output.md
-          jq -e '.capture_tool == "dumpcalls" and .capture_engine == "modern_bpf"' /tmp/capture-metadata.json
-          jq -se 'any(.[]; .["proc.exepath"] == "/usr/bin/touch")' /tmp/proc.txt
-          jq -se 'any(.[]; .["fd.name"] == "/tmp/capture-workload-evidence")' /tmp/files_written.txt
-      - name: Capture diagnostics and clean up
-        if: always()
-        run: |
-          docker logs capture 2>/dev/null || true
-          docker rm -f capture 2>/dev/null || true
+
+          jq -e '.capture_tool == "dumpcalls" and .capture_engine == "modern_bpf"' \
+            /tmp/capture-metadata.json
+
+          jq -se --arg expected "$(readlink -f /usr/bin/touch)" \
+            'any(.[]; .["proc.name"] == "touch" and .["proc.exepath"] == $expected)' \
+            /tmp/proc.txt
+
+          jq -se 'any(.[]; .["fd.name"] == "/tmp/capture-workload-evidence")' \
+            /tmp/files_written.txt
   live:
     strategy:
       fail-fast: false
