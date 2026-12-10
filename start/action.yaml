@@ -31,7 +31,7 @@ inputs:
     default: '0.45.2'
   capture-version:
     description: 'Capture image tag or SHA256 digest'
-    default: '1.0.0'
+    default: 'latest'
   config-file:
     description: 'Start action with a config file. Only used in analyze mode'
     type: string

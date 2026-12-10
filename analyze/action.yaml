@@ -19,7 +19,7 @@ inputs:
     default: 'warning'
   capture-version:
     description: 'Capture image tag or SHA256 digest'
-    default: '1.0.0'
+    default: 'latest'
   capture-image-ref:
     description: 'Optional immutable image reference emitted by start; overrides image/version'
     default: ''

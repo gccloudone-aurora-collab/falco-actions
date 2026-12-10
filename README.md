@@ -17,7 +17,7 @@ This repository is a downstream distribution of [falcosecurity/falco-actions](ht
 | Component | Responsibility | Default container |
 | --- | --- | --- |
 | Falco | Rule-based live detection and offline analysis | `falcosecurity/falco:0.45.2` |
-| Strato | System activity capture and evidence extraction | `ghcr.io/gccloudone-aurora-collab/strato-core:1.0.0` |
+| Strato | System activity capture and evidence extraction | `ghcr.io/gccloudone-aurora-collab/strato-core:latest` |
 | Runner actions | Sensor lifecycle, capture transfer and reporting | Three composite actions |
 
 The actions support two operating modes:
@@ -99,7 +99,7 @@ on:
 
 env:
   CAPTURE_IMAGE: ghcr.io/gccloudone-aurora-collab/strato-core
-  CAPTURE_VERSION: '1.0.0'
+  CAPTURE_VERSION: 'latest'
   CAPTURE_LOG_LEVEL: 'warning'
   DETECTOR_IMAGE: falcosecurity/falco
   DETECTOR_VERSION: '0.45.2'
@@ -180,7 +180,7 @@ All inputs are optional. Supply boolean-style values as strings (`'true'` or `'f
 | --- | :---: | :---: | :---: | --- |
 | `mode` | Yes | Yes | — | `live`; use `analyze` for Strato capture |
 | `capture-image` | Yes | Yes | Yes | `ghcr.io/gccloudone-aurora-collab/strato-core`; Stop inherits capture unless overridden |
-| `capture-version` | Yes | Yes | Yes | `1.0.0`; Stop inherits capture unless overridden |
+| `capture-version` | Yes | Yes | Yes | `latest`; Stop inherits capture unless overridden |
 | `capture-image-ref` | Input / Output | — | Yes | Empty; digest reference overrides image/version. Local image IDs are supported for same-runner tests. |
 | `capture-log-level` | Yes | Yes | Yes | `warning`; Wireshark diagnostic levels |
 | `detector-image` | Yes | — | Yes | `falcosecurity/falco` |
@@ -202,7 +202,7 @@ Image inputs accept a repository **without** a tag or digest. Version inputs acc
 ```yaml
 with:
   capture-image: ghcr.io/gccloudone-aurora-collab/strato-core
-  capture-version: '1.0.0'
+  capture-version: 'latest'
   detector-image: falcosecurity/falco
   detector-version: '0.45.2'
 ```
@@ -342,13 +342,12 @@ bash -n common/resolve_image.sh
 bash -n common/extract_evidence.sh
 ```
 
-The [Strato Dockerfile](containers/capture/Dockerfile) builds Stratoshark 1.0.0 CLI tools with Falco libraries 0.26.1, matching the default Falco 0.45.2 library version. It contains no Sysdig executable. The build pins the Stratoshark commit and verifies the Falco libraries archive checksum.
+The capture container is built and published separately by [strato-core](https://github.com/gccloudone-aurora-collab/strato-core). These actions default to `ghcr.io/gccloudone-aurora-collab/strato-core:latest`; PR validation pulls that published image. Falco is consumed from its official distribution.
 
-After merging, run **Publish Capture Container** from `main` to create `ghcr.io/gccloudone-aurora-collab/strato-core:1.0.0`. Ensure the package is publicly readable before using it on unauthenticated runners. PR validation builds and uses a local image, so it does not require a prepublished package. Falco is consumed from the official distribution.
+At the start of each run, the capture tag is resolved to an immutable digest. Capture and extraction reuse that digest even if `latest` changes during the workflow. Set `capture-version` to a numbered tag or SHA256 digest to select a specific build.
 
 ```bash
-docker build -t falco-actions-strato -f containers/capture/Dockerfile .
-docker run --rm falco-actions-strato --version
+docker pull ghcr.io/gccloudone-aurora-collab/strato-core:latest
 ```
 
 This migration replaces `sysdig-image`, `sysdig-version`, `sysdig-image-ref` and `sysdig-log-level` with their `capture-*` equivalents. The former `strato-*` inputs also become `capture-*`, and `falco-*` inputs become `detector-*`. Remove `extract-chisels: true`; Sysdig Lua chisels and the old top-connections chisel summary are unsupported. DNS extraction remains best-effort from captured buffers, and container metadata may be absent: this image does not load a container metadata enrichment plugin. Executable hashes continue to be collected on the capture runner.
