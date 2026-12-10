@@ -55,7 +55,7 @@ runs:
         echo "::error::Sensor exited before capture was stopped"
         exit 1
       fi
-      docker stop --time 30 "$name"
+      docker stop --timeout 30 "$name"
       status=$(docker inspect -f '{{.State.ExitCode}}' "$name")
       if [[ "$VERBOSE" == true || "$status" != 0 ]]; then
         docker logs "$name" || true
@@ -66,7 +66,16 @@ runs:
         exit 1
       fi
       if [[ "$MODE" == analyze ]]; then
+        if [[ "$status" != 0 ]]; then
+          echo "::error::Capture did not shut down gracefully"
+          exit 1
+        fi
+
         test -s /tmp/capture.scap
+
+        sudo chown "$(id -u):$(id -g)" /tmp/capture.scap
+        chmod 644 /tmp/capture.scap
+
         if [[ -n "$CAPTURE_IMAGE" || -n "$CAPTURE_VERSION" ]]; then
           repository=${CAPTURE_IMAGE:-${image_ref%@*}}
           version=${CAPTURE_VERSION:-${image_ref##*@}}

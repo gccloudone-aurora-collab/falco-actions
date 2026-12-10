@@ -17,7 +17,7 @@ This repository is a downstream distribution of [falcosecurity/falco-actions](ht
 | Component | Responsibility | Default container |
 | --- | --- | --- |
 | Falco | Rule-based live detection and offline analysis | `falcosecurity/falco:0.45.2` |
-| Strato | System activity capture and evidence extraction | `ghcr.io/gccloudone-aurora-collab/falco-actions-strato:1.0.0` |
+| Strato | System activity capture and evidence extraction | `ghcr.io/gccloudone-aurora-collab/strato-core:1.0.0` |
 | Runner actions | Sensor lifecycle, capture transfer and reporting | Three composite actions |
 
 The actions support two operating modes:
@@ -98,7 +98,7 @@ on:
   workflow_dispatch:
 
 env:
-  CAPTURE_IMAGE: ghcr.io/gccloudone-aurora-collab/falco-actions-strato
+  CAPTURE_IMAGE: ghcr.io/gccloudone-aurora-collab/strato-core
   CAPTURE_VERSION: '1.0.0'
   CAPTURE_LOG_LEVEL: 'warning'
   DETECTOR_IMAGE: falcosecurity/falco
@@ -179,7 +179,7 @@ All inputs are optional. Supply boolean-style values as strings (`'true'` or `'f
 | Input | Start | Stop | Analyze | Default / behavior |
 | --- | :---: | :---: | :---: | --- |
 | `mode` | Yes | Yes | — | `live`; use `analyze` for Strato capture |
-| `capture-image` | Yes | Yes | Yes | `ghcr.io/gccloudone-aurora-collab/falco-actions-strato`; Stop inherits capture unless overridden |
+| `capture-image` | Yes | Yes | Yes | `ghcr.io/gccloudone-aurora-collab/strato-core`; Stop inherits capture unless overridden |
 | `capture-version` | Yes | Yes | Yes | `1.0.0`; Stop inherits capture unless overridden |
 | `capture-image-ref` | Input / Output | — | Yes | Empty; digest reference overrides image/version. Local image IDs are supported for same-runner tests. |
 | `capture-log-level` | Yes | Yes | Yes | `warning`; Wireshark diagnostic levels |
@@ -201,7 +201,7 @@ Image inputs accept a repository **without** a tag or digest. Version inputs acc
 
 ```yaml
 with:
-  capture-image: ghcr.io/gccloudone-aurora-collab/falco-actions-strato
+  capture-image: ghcr.io/gccloudone-aurora-collab/strato-core
   capture-version: '1.0.0'
   detector-image: falcosecurity/falco
   detector-version: '0.45.2'
@@ -344,7 +344,7 @@ bash -n common/extract_evidence.sh
 
 The [Strato Dockerfile](containers/capture/Dockerfile) builds Stratoshark 1.0.0 CLI tools with Falco libraries 0.26.1, matching the default Falco 0.45.2 library version. It contains no Sysdig executable. The build pins the Stratoshark commit and verifies the Falco libraries archive checksum.
 
-After merging, run **Publish Capture Container** from `main` to create `ghcr.io/gccloudone-aurora-collab/falco-actions-strato:1.0.0`. Ensure the package is publicly readable before using it on unauthenticated runners. PR validation builds and uses a local image, so it does not require a prepublished package. Falco is consumed from the official distribution.
+After merging, run **Publish Capture Container** from `main` to create `ghcr.io/gccloudone-aurora-collab/strato-core:1.0.0`. Ensure the package is publicly readable before using it on unauthenticated runners. PR validation builds and uses a local image, so it does not require a prepublished package. Falco is consumed from the official distribution.
 
 ```bash
 docker build -t falco-actions-strato -f containers/capture/Dockerfile .

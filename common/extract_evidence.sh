@@ -25,8 +25,17 @@ done
 # so neither an invalid filter nor a failed container leaves a successful report.
 raw=$(mktemp /tmp/evidence-output.XXXXXX)
 trap 'rm -f "$raw"' EXIT
-docker run --rm --network none --read-only \
-  -v /tmp:/tmp:ro --entrypoint strato "$CAPTURE_IMAGE_REF" \
-  --log-level "$CAPTURE_LOG_LEVEL" -n -r "$scap_file" -Y "$filter" \
+docker run --rm \
+  --user 65532:65532 \
+  --network none \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  -v "$scap_file:$scap_file:ro" \
+  --entrypoint strato "$CAPTURE_IMAGE_REF" \
+  --log-level "$CAPTURE_LOG_LEVEL" \
+  -n \
+  -r "$scap_file" \
+  -Y "$filter" \
   -T json "${args[@]}" > "$raw"
 python3 "$(dirname "${BASH_SOURCE[0]}")/normalize_evidence.py" "$fields" < "$raw" | sort -u > "$output"

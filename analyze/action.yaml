@@ -13,7 +13,7 @@ inputs:
     default: 'debug'
   capture-image:
     description: 'Capture OCI repository (without tag or digest)'
-    default: 'ghcr.io/gccloudone-aurora-collab/falco-actions-strato'
+    default: 'ghcr.io/gccloudone-aurora-collab/strato-core'
   capture-log-level:
     description: 'Capture diagnostic log level'
     default: 'warning'

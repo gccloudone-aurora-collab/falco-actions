@@ -42,18 +42,19 @@ validate_capture_log_level() {
 
 resolve_capture_image() {
   local ref=$1 repository=$2 version=$3
-  if [[ "$ref" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-    # Locally built images have no registry digest. Useful for PR validation.
-    docker image inspect "$ref" >/dev/null || return 1
-    printf '%s\n' "$ref"
-  elif [[ -n "$ref" ]]; then
-    [[ "$ref" == *@sha256:* ]] || { echo '::error::Expected an immutable capture-image-ref' >&2; return 1; }
+
+  if [[ -n "$ref" ]]; then
+    [[ "$ref" == *@sha256:* ]] || {
+      echo '::error::Expected an immutable capture-image-ref' >&2
+      return 1
+    }
+
     ref=$(resolve_image "${ref%@*}" "${ref##*@}") || return 1
-    pin_image "$ref"
   else
     ref=$(resolve_image "$repository" "$version") || return 1
-    pin_image "$ref"
   fi
+
+  pin_image "$ref"
 }
 
 validate_detector_level() {

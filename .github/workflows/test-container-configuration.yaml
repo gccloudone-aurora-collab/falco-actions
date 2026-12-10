@@ -19,14 +19,32 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Build candidate capture container
+      - name: Pull published capture container
         id: image
+        env:
+          CAPTURE_IMAGE: ghcr.io/gccloudone-aurora-collab/strato-core
+          CAPTURE_VERSION: '1.0.0'
         run: |
-          docker build -t capture-candidate -f containers/capture/Dockerfile .
-          echo "ref=$(docker image inspect -f '{{.Id}}' capture-candidate)" >> "$GITHUB_OUTPUT"
-          docker run --rm capture-candidate --version
-          docker run --rm capture-candidate -G fields > /tmp/capture-fields.tsv
+          set -euo pipefail
+
+          source common/resolve_image.sh
+
+          ref=$(resolve_image "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
+          ref=$(pin_image "$ref")
+
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+          docker run --rm \
+            --user 65532:65532 \
+            "$ref" --version
+
+          docker run --rm \
+            --user 65532:65532 \
+            "$ref" -G fields > /tmp/capture-fields.tsv
+
           grep -F 'proc.exepath' /tmp/capture-fields.tsv
+          grep -F 'evt.type' /tmp/capture-fields.tsv
+          grep -F 'evt.rawres' /tmp/capture-fields.tsv
       - uses: ./start
         id: sensor
         with:

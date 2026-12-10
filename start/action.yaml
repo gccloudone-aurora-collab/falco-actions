@@ -17,9 +17,9 @@ inputs:
     default: 'debug'
   capture-image:
     description: 'Capture OCI repository (without tag or digest)'
-    default: 'ghcr.io/gccloudone-aurora-collab/falco-actions-strato'
+    default: 'ghcr.io/gccloudone-aurora-collab/strato-core'
   capture-image-ref:
-    description: 'Optional immutable image reference; a local image ID is accepted for testing'
+    description: 'Optional immutable registry image reference'
     default: ''
   capture-log-level:
     description: 'Capture diagnostic log level'
@@ -30,9 +30,7 @@ inputs:
     required: false
     default: '0.45.2'
   capture-version:
-    description: 'Capture image version to use'
-    type: string
-    required: false
+    description: 'Capture image tag or SHA256 digest'
     default: '1.0.0'
   config-file:
     description: 'Start action with a config file. Only used in analyze mode'
@@ -180,7 +178,8 @@ runs:
       FULL_IMAGE=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
       sudo rm -f /tmp/capture.scap /tmp/capture-metadata.json /tmp/proc.txt /tmp/hashes.txt
       echo "Creating capture container: $FULL_IMAGE"
-      docker run -d --name capture --privileged --pid=host --network=host \
+      docker run -d --init --name capture --privileged \
+        --pid=host --network=host \
         --stop-signal SIGINT \
         -e HOST_ROOT=/host \
         -v /proc:/host/proc:ro \
@@ -188,7 +187,9 @@ runs:
         -v /sys:/sys:ro \
         -v /tmp:/tmp \
         --entrypoint dumpcalls "$FULL_IMAGE" \
-        --extcap-interface=modern_bpf --capture --fifo=/tmp/capture.scap \
+        --extcap-interface=modern_bpf \
+        --capture \
+        --fifo=/tmp/capture.scap \
         --log-level "$CAPTURE_LOG_LEVEL" \
         --extcap-capture-filter "not evt.type in (switch) $IGNORE_SYSCALLS_FILTER"
         echo "Capture started"
