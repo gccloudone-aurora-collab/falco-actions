@@ -1,78 +1,125 @@
 - required_engine_version: 0.43.0
 
-- rule: Source Code Overwrite
-  desc: >
-    Detect the overwrite of source code during a build process. To be enabled only on workflows job that requires it.
-    The rule is based on the assumption that the common directory for checking out the repository is "/hom/runner/work/"
+# Scope captures to host processes in the GitHub Actions worker's process tree.
+- macro: gha_example_job
+  condition: container.id = host and proc.aname = Runner.Worker
+
+- macro: gha_example_read_open
   condition: >
-    open_write and fd.directory startswith "/home/runner/work/"
+    evt.type in (open, openat, openat2) and evt.rawres >= 0
+    and evt.is_open_read = true and gha_example_job
+
+- macro: gha_example_write_open
+  condition: >
+    evt.type in (open, openat, openat2, creat) and evt.rawres >= 0
+    and evt.is_open_write = true and gha_example_job
+
+- macro: gha_example_exec
+  condition: evt.type in (execve, execveat) and evt.rawres = 0 and gha_example_job
+
+# Default Linux-hosted layout. Keep the trailing slash on every prefix.
+- macro: gha_example_workspace
+  condition: >
+    fd.name startswith "/home/runner/work/"
+    and not (fd.name startswith "/home/runner/work/_temp/"
+      or fd.name startswith "/home/runner/work/_actions/"
+      or fd.name startswith "/home/runner/work/_tool/"
+      or fd.name startswith "/home/runner/work/_PipelineMapping/")
+
+- macro: gha_example_workflow
+  condition: >
+    fd.name endswith ".yml" or fd.name endswith ".yaml"
+
+# A Git checkout started by the installed checkout action materializes tracked files.
+- macro: gha_example_checkout_git
+  condition: >
+    proc.exepath = /usr/bin/git and proc.args startswith "checkout "
+    and proc.aexepath[1] endswith "/bin/node"
+    and proc.acmdline[1] contains "/_actions/actions/checkout/"
+
+- rule: GHA Example Workflow File Opened For Writing
+  desc: A job opened a workflow YAML file for writing outside the expected checkout operation.
+  condition: >
+    gha_example_write_open and gha_example_workspace and gha_example_workflow
+    and fd.name contains "/.github/workflows/" and not gha_example_checkout_git
+  output: >
+    Workflow file opened for writing (file=%fd.name exe=%proc.exepath parent=%proc.pname user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, workspace]
+
+- rule: GHA Example Working Tree File Opened For Writing
+  desc: Use on jobs expected to leave the working tree read-only after checkout.
+  condition: >
+    gha_example_write_open and gha_example_workspace and not gha_example_checkout_git
+    and not (fd.name contains "/.git/" or (fd.name contains "/.github/workflows/" and gha_example_workflow))
   exceptions:
-  - name: proc_exepath_fd_directory
-    fields: [proc.exepath, fd.directory]
-    comps: [endswith, startswith]
-    values:
-    - ["Runner.Worker", "/home/runner/work/_temp"]
-  output: A source code file %fd.name was overwritten by process %proc.name (file=%fd.name gparent=%proc.aname[2] ggparent=%proc.aname[3] gggparent=%proc.aname[4] evt_type=%evt.type user=%user.name user_uid=%user.uid user_loginuid=%user.loginuid process=%proc.name proc_exepath=%proc.exepath parent=%proc.pname command=%proc.cmdline terminal=%proc.tty container_id=%container.id container_name=%container.name container_image=%container.image.repository container_image_tag=%container.image.tag)
+    - name: expected_working_tree_writer
+      fields: [proc.exepath, fd.name]
+      comps: ["=", "="]
+      values: []
+  output: >
+    Working tree file opened for writing (file=%fd.name exe=%proc.exepath parent=%proc.pname user=%user.name)
   priority: WARNING
-  tags: [CI/CD]
+  source: syscall
+  tags: [github_actions, workspace]
 
-- rule: Possible Workflow File Overwrite
-  desc: >
-    Detect the overwrite of a workflow file. To be enabled only where the job is not expected to change workflow files.
-    The rule is based on the assumption that the common directory for checking out the repository is "/hom/runner/work/"
+- rule: GHA Example Git Push Invoked
+  desc: Git executed the push subcommand in a job expected to be read-only.
   condition: >
-    open_write and fd.directory startswith "/home/runner/work/" and fd.name contains ".github/workflows/"
-  output: A source code file %fd.name was overwritten by process %proc.name (file=%fd.name gparent=%proc.aname[2] ggparent=%proc.aname[3] gggparent=%proc.aname[4] evt_type=%evt.type user=%user.name user_uid=%user.uid user_loginuid=%user.loginuid process=%proc.name proc_exepath=%proc.exepath parent=%proc.pname command=%proc.cmdline terminal=%proc.tty container_image=%container.image.repository)
+    gha_example_exec and proc.name = git and
+    proc.args regex '((-C|-c) [^ ]+ |--(git-dir|work-tree)=[^ ]+ )*push( .*)?'
+  output: >
+    Git push invoked (exe=%proc.exepath parent=%proc.pname pid=%proc.pid user=%user.name)
   priority: WARNING
-  tags: [CI/CD]
+  source: syscall
+  tags: [github_actions, git]
 
-- rule: Git Pushing to Repository
-  desc: >
-    Detect the use of git tool to push to a repository. To be enabled only where the job is not expected to push any repository.
+- rule: GHA Example Numeric Proc Environment Opened
+  desc: A workflow descendant opened a numeric procfs environment file for reading.
   condition: >
-    spawned_process and proc.name="git" and proc.cmdline contains "push"
-  output: A process %proc.name is pushing to a repository (process=%proc.name proc_exepath=%proc.exepath gparent=%proc.aname[2] ggparent=%proc.aname[3] gggparent=%proc.aname[4] command=%proc.cmdline terminal=%proc.tty container_image=%container.image.repository)
+    gha_example_read_open and fd.name regex '/proc/[0-9]+(/task/[0-9]+)?/environ'
+  output: >
+    Process environment opened for reading (file=%fd.name reader_pid=%proc.pid reader_tid=%thread.tid exe=%proc.exepath parent=%proc.pname)
   priority: WARNING
-  tags: [CI/CD]
+  source: syscall
+  tags: [github_actions, procfs]
 
-- rule: Process Reading Environment Variables of Others
-  desc: >
-    Detect a process reading environment variables of other processes. Sensitive information can be stored by means of environment variables, and this could be a step prior to exfiltration.
+- rule: GHA Example Numeric Proc Memory Opened
+  desc: A workflow descendant opened a numeric procfs memory file for reading.
   condition: >
-    open_read and fd.name startswith "/proc/" and fd.name endswith "/environ" and not fd.name contains "/self/"
-  output: A process %proc.name with pid %proc.pid is reading environment variables or secrets of other processes (file=%fd.name process=%proc.name proc_exepath=%proc.exepath gparent=%proc.aname[2] ggparent=%proc.aname[3] gggparent=%proc.aname[4] command=%proc.cmdline terminal=%proc.tty container_image=%container.image.repository)
+    gha_example_read_open and fd.name regex '/proc/[0-9]+(/task/[0-9]+)?/mem'
+  output: >
+    Process memory opened for reading (file=%fd.name reader_pid=%proc.pid reader_tid=%thread.tid exe=%proc.exepath parent=%proc.pname)
   priority: WARNING
-  tags: [CI/CD]
+  source: syscall
+  tags: [github_actions, procfs]
 
-- rule: Process Dumping Memory of Others
-  desc: >
-    Detect a process dumping memory of other processes. Sensitive information can be stored in memory, and this could be a step prior to exfiltration.
+- macro: gha_example_checkout_config
   condition: >
-    open_read and fd.name startswith "/proc/" and fd.name endswith "/mem" and not fd.name contains "/self/"
-  output: A process %proc.name with pid %proc.pid is dumping memory of other processes (file=%fd.name process=%proc.name proc_exepath=%proc.exepath gparent=%proc.aname[2] ggparent=%proc.aname[3] gggparent=%proc.aname[4] command=%proc.cmdline terminal=%proc.tty container_image=%container.image.repository)
-  priority: WARNING
-  tags: [CI/CD]
+    (gha_example_workspace and fd.name endswith "/.git/config")
+    or fd.name regex '/home/runner/work/_temp/git-credentials-[0-9a-fA-F-]+[.]config'
 
-- rule: Suspicious Process Reading GitHub Token
-  desc: >
-    Detect a process reading a GitHub token from the local git config. GitHub tokens are sensitive information that can be exfiltrated and used to access the repository.
+- rule: GHA Example Checkout Config Opened By Unexpected Reader
+  desc: A job opened repository or checkout credential configuration for reading outside known Git and checkout readers.
   condition: >
-    open_read and fd.name startswith "/home/runner/work/.git" and fd.name contains "config" and not proc.name = "git"
-  output: A process %proc.name is reading GitHub token (file=%fd.name process=%proc.name proc_exepath=%proc.exepath gparent=%proc.aname[2] ggparent=%proc.aname[3] gggparent=%proc.aname[4] command=%proc.cmdline terminal=%proc.tty container_image=%container.image.repository)
+    gha_example_read_open and gha_example_checkout_config and not (
+      proc.exepath in (/usr/bin/git, /usr/lib/git-core/git)
+      or (proc.exepath endswith "/bin/node" and proc.args contains "/_actions/actions/checkout/"))
+  output: >
+    Checkout config opened for reading (file=%fd.name exe=%proc.exepath parent=%proc.pname user=%user.name)
   priority: WARNING
-  tags: [CI/CD]
+  source: syscall
+  tags: [github_actions, credentials]
 
-- rule: Grep Looking for GitHub Secrets
-  desc: >
-    Detect the use of grep tool to search for GitHub secrets.
+- rule: GHA Example Search Tool Invoked With Token Prefix
+  desc: A grep-family search command included a GitHub token prefix in its arguments.
   condition: >
-    spawned_process and proc.name="grep" and 
-    (proc.cmdline contains "ghp_" or
-    proc.cmdline contains "gho_" or
-    proc.cmdline contains "ghu_" or
-    proc.cmdline contains "ghs_" or
-    proc.cmdline contains "ghr_")
-  output: Grep is searching for GitHub secrets (process=%proc.name proc_exepath=%proc.exepath gparent=%proc.aname[2] ggparent=%proc.aname[3] gggparent=%proc.aname[4] command=%proc.cmdline terminal=%proc.tty container_image=%container.image.repository)
+    gha_example_exec and proc.name in (grep, egrep, fgrep, rg)
+    and (proc.args contains "ghp_" or proc.args contains "gho_" or proc.args contains "ghu_"
+      or proc.args contains "ghs_" or proc.args contains "ghr_" or proc.args contains "github_pat_")
+  output: >
+    Search tool invoked with GitHub token prefix (exe=%proc.exepath parent=%proc.pname pid=%proc.pid user=%user.name)
   priority: WARNING
-  tags: [CI/CD]
-
+  source: syscall
+  tags: [github_actions, credentials]
