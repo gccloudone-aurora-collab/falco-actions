@@ -199,13 +199,19 @@ runs:
       if [ "$VERBOSE" = "true" ]; then
         set -x
       fi
-      OUTBOUND_FILTER='evt.type in {"connect", "sendto", "sendmsg", "sendmmsg"} and fd.sip and not (fd.sip.v4 in {0.0.0.0, 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16})'
+      # Strato exposes socket addresses through its typed IPv4 and IPv6 fields.
+      OUTBOUND_FILTER='evt.type in {"connect", "sendto", "sendmsg", "sendmmsg"} and (fd.sip.v4 or fd.sip.v6) and not (fd.sip.v4 in {0.0.0.0, 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16})'
       CUSTOM_FILTERS=$(jq -r '.outbound_connections // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
       if [ "${{ inputs.verbose }}" = "true" ]; then
         echo "Custom filters: $CUSTOM_FILTERS"
       fi
-      OUTBOUND_OUTPUT="%fd.sip,%fd.sport,%proc.name,%proc.exepath,%user.name"
-      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "/tmp/outbound.txt"
+      OUTBOUND_OUTPUT="%fd.sip.v4,%fd.sip.v6,%fd.sport,%proc.name,%proc.exepath,%user.name"
+      outbound_evidence=$(mktemp /tmp/outbound-evidence.XXXXXX)
+      trap 'rm -f "$outbound_evidence"' EXIT
+      "${{github.action_path}}/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "$outbound_evidence"
+      # Keep the fd.sip key consumed by the report and VirusTotal integration.
+      jq -c '{"fd.sip": (."fd.sip.v4" // ."fd.sip.v6")} + del(."fd.sip.v4", ."fd.sip.v6")' \
+        "$outbound_evidence" > /tmp/outbound.txt
 
   - name: Extract written files
     if: ${{ inputs.extract-written-files == 'true' }}
