@@ -37,7 +37,7 @@ inputs:
     default: ''
     required: false
   detector-version:
-    description: 'Detector version to use'
+    description: 'Detector image tag or SHA256 digest'
     required: false
     # renovate: datasource=docker depName=falcosecurity/falco
     default: '0.45.2'

@@ -41,6 +41,36 @@ See the [protection guide](./protect/README.md) for custom Tetragon policies, ru
 
 ## Sensor image versions
 
+Omit the version inputs to use the defaults shipped with your GBS release.
+To override one image, set its version input to a tag or a registry manifest
+digest (`sha256:` followed by 64 lowercase hexadecimal characters). GBS resolves
+tags to digests at runtime. A digest fixes the image across runs even if a tag moves.
+
+| Container | Version input | Where to set it |
+| --- | --- | --- |
+| Falco | `detector-version` | `start` in live mode or `analyze` for replay |
+| Strato Core | `capture-version` | `start` in analyze mode |
+| Tetragon | `enforcer-version` | `protect` |
+
+For example, set a Falco tag on the live step or supply a digest from a
+repository variable on the protection step.
+
+```yaml
+- uses: gccloudone-aurora-collab/ghost-based-sensors/start@v1.0.0
+  with:
+    mode: live
+    detector-version: '0.45.2'
+
+- uses: gccloudone-aurora-collab/ghost-based-sensors/protect@v1.0.0
+  with:
+    enforcer-version: ${{ vars.TETRAGON_DIGEST }}
+```
+
+For capture, leave the image inputs on `stop` unset. If the `start` step has
+`id: sensor`, pass `capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}`
+to `analyze` in the same job. This immutable reference takes precedence over
+`capture-image` and `capture-version`.
+
 Renovate tracks the Falco and Strato Core tags in [start](./start/action.yaml)
 and [analyze](./analyze/action.yaml), the Tetragon tag in [protect](./protect/action.yaml),
 and the matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml).
