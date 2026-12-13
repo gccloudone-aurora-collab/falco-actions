@@ -82,6 +82,51 @@ and the matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml).
 Keep each Renovate comment directly above its version. Strato Core uses
 `X.Y.Z-rN` so Renovate can pick up packaging revisions and skip candidate builds.
 
+## VirusTotal reputation
+
+Use the following settings on a trusted `/analyze` step to check outbound IPs
+and DNS names. Store the key as a GitHub Actions secret. Without a key, GBS
+makes no VirusTotal requests and leaves the report columns unchanged.
+
+```yaml
+- uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
+  with:
+    virustotal-api-key: ${{ secrets.VT_API_KEY }}
+    virustotal-dns: true
+```
+
+**Check what you can disclose before enabling lookups.** VirusTotal warns that
+[queried indicators can become visible to the community](https://docs.virustotal.com/reference/domain-info).
+Use a key [licensed for your workflow](https://docs.virustotal.com/reference/public-vs-premium-api).
+Keep secrets away from untrusted pull requests and captures.
+
+- GBS queries public IP addresses when `extract-connections` is enabled (default).
+- DNS lookups require both `virustotal-dns: true` and `extract-dns: true` (extraction
+  defaults to on). GBS skips single-label names and common local suffixes such as
+  `.internal` and `.local`. Other names can still identify private systems.
+  A DNS query alone does not establish that a connection succeeded.
+- With `extract-hashes: true`, GBS also queries executable SHA-256 values.
+  It sends no file contents, filenames, process details or SCAP files to VirusTotal.
+
+Existing workflows can keep using the `VT_API_KEY` environment variable.
+The action input takes precedence and limits the key to the lookup step.
+
+The report shows the community score separately from the malicious and
+suspicious engine counts. The `reputation` column uses the following rules.
+
+| Verdict | Meaning |
+| --- | --- |
+| Suspicious | At least three engines in either category |
+| Review | One or two flags in either category, with neither count reaching three |
+| No detections | Engines returned results with zero flags. This does not establish safety. |
+| Unknown | No usable analysis or a failed lookup |
+| Skipped | Invalid or excluded indicator, or lookups stopped before this check |
+
+GBS checks each unique indicator once per analysis. It stops starting new
+requests after 30 seconds, a quota or authentication error, or a network
+failure. Existing results and original evidence remain available. Reputation
+alone never blocks a process or fails the job.
+
 ## Recording PR tests
 
 [PR Tests](./.github/workflows/pr-tests.yaml) uses GBS v1.0.0 to record the
