@@ -1,0 +1,54 @@
+# Loaded through /protect after checkout. The action adds Runner.Worker
+# ancestry and host PID namespace filters to EVERY selector before loading.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: protect-ci-files
+spec:
+  kprobes:
+    - call: security_file_open
+      syscall: false
+      args:
+        - index: 0
+          type: file
+        - index: 0
+          type: uint32
+          resolve: f_flags
+      selectors:
+        - label: workflow-write
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values: ["$GITHUB_WORKSPACE/.github/workflows/"]
+            - index: 0
+              operator: Postfix
+              values: [".yml", ".yaml"]
+            # Second captured argument, O_WRONLY or O_RDWR.
+            - args: [1]
+              operator: Mask
+              values: ["1", "2"]
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: checkout-config
+          matchBinaries:
+            - operator: NotIn
+              values: ["/usr/bin/git", "/usr/lib/git-core/git"]
+          matchArgs:
+            - index: 0
+              operator: Equal
+              values: ["$GITHUB_WORKSPACE/.git/config"]
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: process-data
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values: ["/proc/"]
+            - index: 0
+              operator: Postfix
+              values: ["/environ", "/mem"]
+          matchActions:
+            - action: Override
+              argError: -13
