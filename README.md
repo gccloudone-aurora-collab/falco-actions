@@ -1,8 +1,7 @@
 # Ghost-Based Sensors (GBS)
 
 [![License](https://img.shields.io/github/license/gccloudone-aurora-collab/ghost-based-sensors)](./LICENSE)
-[![Test Container Configuration](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/test-container-configuration.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/test-container-configuration.yaml)
-[![Test Live Mode](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/test-live-mode.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/test-live-mode.yaml)
+[![PR Tests](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/pr-tests.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/pr-tests.yaml)
 
 Ghost-Based Sensors monitors GitHub Actions runners. Its reports can show which processes ran, which files they wrote and where they connected.
 
@@ -39,6 +38,21 @@ jobs:
 The [bundled policy](./protect/policy.yaml) denies selected file opens in the runner worker's process tree. It covers workflow YAML writes, access to checkout Git configuration outside Git, and process environment and memory files. The action checks enforcement before returning and cleans up automatically at the end of the job. By default, an intervention fails the job even when the command handles the error.
 
 See the [protection guide](./protect/README.md) for custom Tetragon policies, runner requirements, coverage limits and how to keep Falco replay. Existing Falco rule files stay with `/start` and `/analyze`.
+
+## Recording PR tests
+
+[PR Tests](./.github/workflows/pr-tests.yaml) uses GBS v1.0.0 to record the
+`static` job after checkout. Review `capture`, `hashes` and the static security
+report across several trusted runs before proposing Falco rules. Check rules
+against fresh captures before enabling any blocking Tetragon policy with
+`/protect`. The live and protection tests deliberately trigger detections
+and denials. Keep those events out of the baseline.
+
+For multiple recordings in one workflow run, set the same `artifact-prefix`
+on `/stop` and `/analyze` for each pair. The local integration test uses
+`integration-` to produce `integration-capture` and `integration-hashes`.
+Omitting the prefix preserves the v1.0.0 names. The prefix option requires
+a revision that includes this change.
 
 ## Example workflows
 

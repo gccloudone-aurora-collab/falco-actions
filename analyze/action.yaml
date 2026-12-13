@@ -3,6 +3,9 @@ name: 'Ghost-Based Sensors - Analyze'
 description: 'Replay captured workflow activity against Falco rules and generate a security report'
 author: 'The Falco Authors'
 inputs:
+  artifact-prefix:
+    description: 'Prefix for capture and hashes artifact names. Use the same prefix for stop and analyze.'
+    default: ''
   detector-image:
     description: 'Detector OCI repository (without tag or digest)'
     default: 'falcosecurity/falco'
@@ -107,14 +110,14 @@ runs:
   - name: Download capture
     uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
     with:
-      name: capture
+      name: ${{ inputs.artifact-prefix }}capture
       path: /tmp
 
   - name: Download hashes
     if: ${{ inputs.extract-hashes == 'true' }}
     uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
     with:
-      name: hashes
+      name: ${{ inputs.artifact-prefix }}hashes
       path: /tmp
   
   - name: Resolve capture replay image
