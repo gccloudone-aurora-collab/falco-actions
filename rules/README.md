@@ -1,24 +1,24 @@
 # Writing Falco rules for GitHub Actions runners
 
-Use [github-runner-examples.yaml](github-runner-examples.yaml) as a starting point for Linux-hosted jobs. Its seven syscall rules describe observable events. A successful open for writing is evidence that a process obtained a writable file descriptor. To establish that the contents changed, compare the file or Git diff. Likewise, executing `git push` establishes an attempt. The Git exit status and remote result establish its outcome.
+Use [cicd_rules.yaml](./cicd_rules.yaml) as a starting point for Linux-hosted jobs. Its seven syscall rules describe observable events. A successful open for writing is evidence that a process obtained a writable file descriptor. To establish that the contents changed, compare the file or Git diff. Likewise, executing `git push` establishes an attempt. The Git exit status and remote result establish its outcome.
 
 For inline blocking, see [runner protection](../protect/README.md). The bundled Tetragon policy covers selected file operations from these examples. Keep Falco YAML for detection and replay, including conditions on completed events.
 
-## Load an example in falco-actions
+## Load an example in Ghost-Based Sensors
 
-Place the YAML at `.github/falco/github-runner-examples.yaml`. In a job that already uses the GC Cloud One capture workflow, start capture before checkout, run the workload, stop capture, then supply the file to the existing analysis step. The analysis runner needs a checkout that contains the rule file. This snippet assumes the start step has `id: sensor` and the stop step has `id: stop_sensor`.
+Copy `cicd_rules.yaml` to `.github/falco/github-runner-examples.yaml` in your repository. In a job that already uses Ghost-Based Sensors (GBS), start capture before checkout, run the workload, stop capture, then supply the file to the existing analysis step. The analysis runner needs a checkout that contains the rule file. This snippet assumes the start step has `id: sensor` and the stop step has `id: stop_sensor`.
 
 ```yaml
 - name: Replay capture with runner examples
   if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
-  uses: gccloudone-aurora-collab/falco-actions/analyze@main
+  uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
   with:
     capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
     custom-rule-file: ${{ github.workspace }}/.github/falco/github-runner-examples.yaml
     cicd-rules: false
 ```
 
-Here `cicd-rules: false` disables the fork’s bundled CI/CD rules during tuning. Falco still loads its configured default rules. A `WARNING` is a finding in the replay report. A compile error fails the analysis step before replay. Add a workflow decision based on your own named findings if a job should fail on drift. Replay after publication can flag an unexpected push after it happened.
+Here `cicd-rules: false` disables the bundled GBS rules during tuning. Falco still loads its configured default rules. A `WARNING` is a finding in the replay report. A compile error fails the analysis step before replay. Add a workflow decision based on your own named findings if a job should fail on drift. Replay after publication can flag an unexpected push after it happened.
 
 For distinct jobs, copy and tailor the file as `.github/falco/<job-id>.yaml`, then use `custom-rule-file: ${{ github.workspace }}/.github/falco/${{ github.job }}.yaml`. Each copy must include the macros its rules reference. Use a trusted rule revision when evaluating a workload that can alter the checkout.
 
@@ -85,5 +85,5 @@ Successful file opens cover neither atomic replacement via rename nor deletion o
 
 - [Falco rule conditions and operators](https://falco.org/docs/concepts/rules/conditions/)
 - [Falco syscall fields and their types](https://falco.org/docs/reference/rules/supported-fields/)
-- [GC Cloud One analyze action inputs and replay implementation](https://github.com/gccloudone-aurora-collab/falco-actions/blob/main/analyze/action.yaml)
+- [GBS analyze action inputs and replay implementation](../analyze/action.yaml)
 - [GitHub checkout credential configuration](https://github.com/actions/checkout)

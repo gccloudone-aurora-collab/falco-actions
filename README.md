@@ -1,12 +1,12 @@
-# Runner Security Actions
+# Ghost-Based Sensors (GBS)
 
-_The GC Cloud One variant of Falco Actions._
+[![License](https://img.shields.io/github/license/gccloudone-aurora-collab/ghost-based-sensors)](./LICENSE)
+[![Test Container Configuration](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/test-container-configuration.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/test-container-configuration.yaml)
+[![Test Live Mode](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/test-live-mode.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/test-live-mode.yaml)
 
-[![License](https://img.shields.io/github/license/gccloudone-aurora-collab/falco-actions)](./LICENSE)
-[![Test Container Configuration](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-container-configuration.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-container-configuration.yaml)
-[![Test Live Mode](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-live-mode.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/falco-actions/actions/workflows/test-live-mode.yaml)
+Ghost-Based Sensors monitors GitHub Actions runners. Its reports can show which processes ran, which files they wrote and where they connected.
 
-Runtime security monitoring and forensic analysis for GitHub Actions. Using [Falco](https://github.com/falcosecurity/falco) and [Strato Core](https://github.com/gccloudone-aurora-collab/strato-core), these actions capture system activity using modern eBPF, evaluate security rules, and generate forensic reports of activity observed during CI/CD workflows.
+Use [`/start`](./start) and [`/stop`](./stop) around your workflow steps. In `live` mode, [Falco](https://github.com/falcosecurity/falco) evaluates rules as the job runs. In `analyze` mode, [Strato Core](https://github.com/gccloudone-aurora-collab/strato-core) captures system calls with eBPF for [`/analyze`](./analyze) to replay against [Falco rules](./rules/README.md).
 
 Add [`/protect`](./protect) after checkout to enforce a Tetragon policy while the job runs. It works on its own or alongside `live` monitoring or `analyze` capture.
 
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: gccloudone-aurora-collab/falco-actions/protect@main
+      - uses: gccloudone-aurora-collab/ghost-based-sensors/protect@main
       - run: git status --short
 ```
 
@@ -40,6 +40,10 @@ The [bundled policy](./protect/policy.yaml) denies selected file opens in the ru
 
 See the [protection guide](./protect/README.md) for custom Tetragon policies, runner requirements, coverage limits and how to keep Falco replay. Existing Falco rule files stay with `/start` and `/analyze`.
 
-## Deployment Example
+## Example workflows
 
-See [Ghost Based Sensors](https://github.com/gccloudone-aurora-collab/ghost-based-sensors) for an example of integrating Runner Security Actions into CI/CD workflows.
+See [ghost-based-sensors-demo](https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo) for examples of integrating GBS into CI/CD workflows.
+
+## Acknowledgements
+
+Ghost-Based Sensors is an independent fork of [Falco Actions](https://github.com/falcosecurity/falco-actions) by The Falco Authors. GC Cloud One adapted the original actions and documentation for GBS and maintains the project under the [Apache License 2.0](./LICENSE).

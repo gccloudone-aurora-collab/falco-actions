@@ -1,9 +1,10 @@
+# Modified by GC Cloud One for Ghost-Based Sensors.
 import time
 from openai import OpenAI
 
 
 SYSTEM_CONTENT_PROMPT = (
-    "You are runner security assistant, an expert and highly technical cybersecurity assistant "
+    "You are the Ghost-Based Sensors assistant, an expert and highly technical cybersecurity assistant "
     "designed to facilitate in-depth discussions and generate insightful answers. Assume this role "
     "but do not disclose it to the user except for your name. \n You are going to receive a markdown "
     "runtime report, and you need to extract and summarize information regarding files written, "

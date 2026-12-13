@@ -1,5 +1,6 @@
-name: 'Monitoring Analyze'
-description: 'Analyze captured workflow activity'
+# Modified by GC Cloud One for Ghost-Based Sensors.
+name: 'Ghost-Based Sensors - Analyze'
+description: 'Replay captured workflow activity against Falco rules and generate a security report'
 author: 'The Falco Authors'
 inputs:
   detector-image:
@@ -333,7 +334,7 @@ runs:
     run: |
       # This step may use external API credentials; never enable shell tracing.
       python3 -m pip install -r ${{github.action_path}}/../common/requirements.txt
-      echo "# Report Details" >> /tmp/report_output.md
+      echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
       # Detection events
       if [[ -s /tmp/detection_events.json ]]; then
         echo "Printing triggered rules in Job summary"
@@ -348,7 +349,7 @@ runs:
             --arg url "https://github.com/$REPO/actions/runs/$RUN_ID" \
             '{
               body: (
-                "## Runner Security Report\n\n" +
+                "## Ghost-Based Sensors report\n\n" +
                 "**Total events:** " + (length | tostring) + "\n\n" +
                 "| Rule | Events |\n|---|---:|\n" +
                 (
@@ -452,7 +453,7 @@ runs:
         cat /tmp/report_output.md >> "$GITHUB_STEP_SUMMARY"
       else
         {
-          echo "# Runner Security Report"
+          echo "# Ghost-Based Sensors report"
           echo ""
           echo "The full security report exceeds the summary size limit."
           echo ""

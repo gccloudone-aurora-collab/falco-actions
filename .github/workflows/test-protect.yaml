@@ -29,7 +29,7 @@ jobs:
           OUTCOME: ${{ steps.falco.outcome }}
         run: |
           test "$OUTCOME" = failure
-          test -z "$(docker ps -aq --filter label=falco-actions.protect=true)"
+          test -z "$(docker ps -aq --filter label=ghost-based-sensors.protect=true)"
 
   enforce:
     runs-on: ubuntu-latest

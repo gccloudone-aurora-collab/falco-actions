@@ -50,7 +50,7 @@ async function start() {
     // Bind a private snapshot, so subsequent edits to the checkout cannot change the policy.
     fs.writeFileSync(file, JSON.stringify(policy), { mode: 0o600 });
     id = docker('create', '--privileged', '--pid=host', '--cgroupns=host', '--network=none',
-      '--label', 'falco-actions.protect=true',
+      '--label', 'ghost-based-sensors.protect=true',
       '--mount', 'type=bind,src=' + btf + ',dst=/var/lib/tetragon/btf,readonly',
       '--mount', 'type=bind,src=' + file + ',dst=/etc/tetragon/tetragon.tp.d/job.yaml,readonly',
       image, '--bpf-dir=protect-' + randomUUID(), '--keep-sensors-on-exit=false',

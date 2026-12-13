@@ -1,6 +1,6 @@
 # From a working GitHub Actions workflow to Falco behavior rules
 
-Copy one prompt at a time into ChatGPT. Replace the bracketed inputs and attach the files for that stage. Each prompt works in a fresh chat. The defaults use `gccloudone-aurora-collab/falco-actions@main`, generate files for you to upload, and report deviations as warnings.
+Copy one prompt at a time into ChatGPT. Replace the bracketed inputs and attach the files for that stage. Each prompt works in a fresh chat. The defaults use the `main` branch of [Ghost-Based Sensors (GBS)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors), generate files for you to upload, and report deviations as warnings.
 
 | Stage | Give ChatGPT | Get back |
 |---|---|---|
@@ -19,20 +19,20 @@ Inputs
 - Repository and workflow YAML or URL: [paste or attach]
 - Jobs to capture: [default: every supported Linux workload job]
 - Runner types and matrix variants: [infer from workflow, or specify]
-- Falco action: gccloudone-aurora-collab/falco-actions@main
+- Ghost-Based Sensors repository: gccloudone-aurora-collab/ghost-based-sensors (ref: main)
 - Known branches of behavior to observe: [e.g. no change, update found, PR actually created]
 
-Read the workflow and the fork’s start/action.yaml, stop/action.yaml, and analyze/action.yaml at the selected ref. Record the resolved commit. Preserve the workload, triggers, job IDs, dependencies, outputs, job conditions, existing action pins, and credential settings. Add only the permissions the integration needs, such as actions: read for replay’s job lookup. Identify any unsupported runner or job for which the workload steps live in a reusable workflow.
+Read the workflow and the Ghost-Based Sensors manifests start/action.yaml, stop/action.yaml, and analyze/action.yaml at the selected ref. Record the resolved commit. Preserve the workload, triggers, job IDs, dependencies, outputs, job conditions, existing action pins, and credential settings. Add only the permissions the integration needs, such as actions: read for replay’s job lookup. Identify any unsupported runner or job for which the workload steps live in a reusable workflow.
 
 For every selected job:
-1. Start capture before the first workload step, including checkout. Use start@main with id: sensor and mode: analyze.
-2. Stop after the last workload step, including an artifact handoff, push, or PR creation. Use stop@main with id: stop_sensor, mode: analyze, and if: ${{ always() && steps.sensor.outcome == 'success' }}.
-3. Replay with analyze@main and if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}. Pass capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}. Collect processes, connections, DNS, written files, and containers using the declared inputs. Use cicd-rules: false for discovery. The current stop action uploads executable hashes; extract-hashes: false avoids downloading them again during replay. Preserve the original workload failure status.
-4. Preserve each job’s report and evidence separately. The current fork uses fixed staging artifact names capture and hashes. For sequential jobs, replay first, then archive those two artifacts under a job-and-attempt-specific name and release the staging names before the next capture uploads. Match only those exact artifacts. Verify parallel jobs, matrix report names, and rerun behavior explicitly. If parallel jobs collide, describe a workable isolation plan and its scheduling impact. A job-specific final archive name alone cannot prevent a staging collision. Use the fork as published and only its declared inputs.
+1. Start capture before the first workload step, including checkout. Use gccloudone-aurora-collab/ghost-based-sensors/start@main with id: sensor and mode: analyze.
+2. Stop after the last workload step, including an artifact handoff, push, or PR creation. Use gccloudone-aurora-collab/ghost-based-sensors/stop@main with id: stop_sensor, mode: analyze, and if: ${{ always() && steps.sensor.outcome == 'success' }}.
+3. Replay with gccloudone-aurora-collab/ghost-based-sensors/analyze@main and if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}. Pass capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}. Collect processes, connections, DNS, written files, and containers using the declared inputs. Use cicd-rules: false for discovery. The stop action uploads executable hashes. Setting extract-hashes: false avoids downloading them again during replay. Preserve the original workload failure status.
+4. Preserve each job’s report and evidence separately. Ghost-Based Sensors uses fixed staging artifact names capture and hashes. For sequential jobs, replay first, then archive those two artifacts under a job-and-attempt-specific name and release the staging names before the next capture uploads. Match only those exact artifacts. Verify parallel jobs, matrix report names, and rerun behavior explicitly. If parallel jobs collide, describe a workable isolation plan and its scheduling impact. A job-specific final archive name alone cannot prevent a staging collision. Use only the inputs declared by the published actions.
 
 Return the complete workflow and a short handoff table with job ID, report name, evidence name, and the normal event that exercises each conditional path. Cite the action manifests that establish the inputs and artifact names. Check YAML, shell syntax, conditions and artifact handoffs. Identify what still needs a runner test. Generate files only.
 
-Action source: https://github.com/gccloudone-aurora-collab/falco-actions
+Action source: https://github.com/gccloudone-aurora-collab/ghost-based-sensors
 ```
 
 ## 2. Generate native Falco rules from the evidence
@@ -44,13 +44,13 @@ Inputs
 - Repository and baseline workflow: [paste or attach]
 - Run URLs, job IDs, attempts and matrix variants: [provide what is available]
 - For each job: [attach the security-report ZIP and matching evidence ZIP]
-- Action: gccloudone-aurora-collab/falco-actions@main
+- Ghost-Based Sensors repository: gccloudone-aurora-collab/ghost-based-sensors (ref: main)
 - Intended behavior and permitted variations: [describe, or infer from the workflow]
 - Optional known-good rules: [file or commit URL]
 
 Read the workflow at the captured commit, the run logs, report, capture metadata and raw capture where accessible. Match each artifact to its job and attempt. Determine the detector version from the logs and the capture image from metadata. State which job paths actually ran. For inaccessible evidence, identify the gap. A successful run can contain unrelated or undesirable activity.
 
-Build .github/falco/<job-id>.yaml for each distinct job. Give matrix variants separate files when their intended behavior differs materially. Write native rules, macros, lists and narrowly scoped exceptions that the fork can load with custom-rule-file. Give job-specific rules distinctive names or tags for reporting.
+Build .github/falco/<job-id>.yaml for each distinct job. Give matrix variants separate files when their intended behavior differs materially. Write native rules, macros, lists and narrowly scoped exceptions that Ghost-Based Sensors can load with custom-rule-file. Give job-specific rules distinctive names or tags for reporting.
 
 Derive allowed behavior from the job’s purpose and evidence. Distinguish the workload from checkout, runner services and sensor operations. Compare executable paths, ancestry, security-relevant arguments, write targets, remotes and network use. For example, certificate validation can be entirely local after checkout. Permission to push an update branch belongs to the publishing job. Keep stable boundaries specific. Generalize run IDs, temporary names, runner versions and rotating service IPs. An HTTPS port match alone cannot establish the destination hostname. Describe findings in terms the event proves, such as a file opened for writing or a push invoked. Keep secret-bearing command lines out of alert output.
 
@@ -73,7 +73,7 @@ Inputs
 - Working baseline workflow: [paste or attach]
 - Reviewed rule files and intended job IDs or matrix variants: [attach and identify]
 - Optional shared rule fragments: [attach if applicable]
-- Action: gccloudone-aurora-collab/falco-actions@main
+- Ghost-Based Sensors repository: gccloudone-aurora-collab/ghost-based-sensors (ref: main)
 - Findings policy: [default: report warnings; fail on selected findings only if I explicitly request a gate]
 
 Start with the supplied workflow. Preserve its workload and the capture, stop, failure-handling, artifact isolation, and report steps that already work. Verify how the selected analyze action loads a single custom-rule-file. Keep the existing capture-image-ref so extraction uses the matching capture image.
@@ -88,13 +88,13 @@ Keep cicd-rules: false if that was the baseline setting, unless I request the bu
 
 Return the full workflow YAML, any newly composed rule files, and the exact repository paths. Verify each job-to-capture-to-rule mapping, including failure, skipped jobs and reruns. Compile the final combined rules and replay the corresponding baseline when available. State which checks ran. Generate files only; I will upload and test them.
 
-Fork interface: https://github.com/gccloudone-aurora-collab/falco-actions/blob/main/analyze/action.yaml
+Ghost-Based Sensors analyze action: https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/main/analyze/action.yaml
 Upstream usage example: https://github.com/falcosecurity/falco-actions/blob/be9d39c065df4766a869d697a31ba6fccdb2fbc9/.github/workflows/test-analyze-mode-config.yaml#L51
 ```
 
 ## Sources and worked examples
 
-- **Fork inputs and artifact names.** These manifests show the capture image output, fixed artifact names, replay inputs, and report naming at the revision checked for this guide. Recheck the selected ref when reusing the prompts. [Start](https://github.com/gccloudone-aurora-collab/falco-actions/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/start/action.yaml) · [Stop](https://github.com/gccloudone-aurora-collab/falco-actions/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/stop/action.yaml) · [Analyze](https://github.com/gccloudone-aurora-collab/falco-actions/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/analyze/action.yaml)
+- **GBS inputs and artifact names.** These manifests show the capture image output, fixed artifact names, replay inputs, and report naming at the revision checked for this guide. Recheck the selected ref when reusing the prompts. [Start](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/start/action.yaml) · [Stop](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/stop/action.yaml) · [Analyze](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/analyze/action.yaml)
 - **Workflow and artifact handling.** Use these references for status guards, permissions, archive pattern matching and deletion after a successful merge. [GitHub Actions expressions](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions) · [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) · [Artifact merge inputs](https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/merge/action.yml)
 - **Rule authoring.** Use the field types to select valid comparisons and the exception documentation to express an allowed process and target together. [Falco fields](https://falco.org/docs/reference/rules/supported-fields/) · [Conditions](https://falco.org/docs/concepts/rules/conditions/) · [Exceptions](https://falco.org/docs/concepts/rules/exceptions/)
 - **Worked GoC example.** Use these as references for capture placement and rule structure. Derive each new job’s exceptions from its own evidence. [PR validation baseline workflow](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/blob/0647ef07618b8109f5166eeef793bb0e3cc53dba/.github/workflows/pr-validate-goc-root-ca.yml) · [Validation run](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/runs/48709857210) · [Update-check rules](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/blob/0647ef07618b8109f5166eeef793bb0e3cc53dba/.github/falco/check-and-download.yaml)
