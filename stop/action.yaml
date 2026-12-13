@@ -1,5 +1,6 @@
-name: 'Monitoring Stop'
-description: 'Monitor a GitHub Actions runner'
+# Modified by GC Cloud One for Ghost-Based Sensors.
+name: 'Ghost-Based Sensors - Stop'
+description: 'Stop live monitoring and report detections, or finish capture and upload the evidence'
 author: 'The Falco Authors'
 inputs:
   mode:
@@ -134,7 +135,7 @@ runs:
       # Detection events
       if [[ -s /tmp/detection_events.json ]]; then
         echo "Printing triggered rules in Job summary"
-        echo "# Report Details" >> /tmp/report_output.md
+        echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
         echo "## Detection Events" >> /tmp/report_output.md
         content=$(python3 $ACTION_PATH/../common/events_to_md.py /tmp/detection_events.json /tmp/steps.json)
         echo "$content" >> /tmp/report_output.md

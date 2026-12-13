@@ -1,5 +1,6 @@
-name: 'Monitoring Start'
-description: 'Monitor a GitHub Actions runner'
+# Modified by GC Cloud One for Ghost-Based Sensors.
+name: 'Ghost-Based Sensors - Start'
+description: 'Start live monitoring or capture system calls on a GitHub Actions runner'
 author: 'The Falco Authors'
 inputs:
   mode:

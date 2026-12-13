@@ -1,4 +1,4 @@
-name: Protect runner
+name: 'Ghost-Based Sensors - Protect'
 description: Enforce a job-scoped Tetragon policy for the remaining steps on a Linux runner
 inputs:
   policy-file:

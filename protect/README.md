@@ -4,7 +4,7 @@ Add this step **after checkout and before the workload** on a dedicated Linux ru
 
 ```yaml
 - name: Protect the build
-  uses: gccloudone-aurora-collab/falco-actions/protect@main
+  uses: gccloudone-aurora-collab/ghost-based-sensors/protect@main
 ```
 
 The action starts the [published Tetragon container](https://tetragon.io/docs/installation/container/), then waits up to 60 seconds for the named policy to report both `TP_STATE_ENABLED` and `TP_MODE_ENFORCE`. A failed load or a monitoring-only policy fails the step. No separate stop step is needed.
@@ -27,7 +27,7 @@ This controls opens. It does not prevent renames, unlinking, creation of an empt
 
 ```yaml
 - name: Protect this job
-  uses: gccloudone-aurora-collab/falco-actions/protect@main
+  uses: gccloudone-aurora-collab/ghost-based-sensors/protect@main
   with:
     policy-file: .github/tetragon/${{ github.job }}.yaml
 ```
