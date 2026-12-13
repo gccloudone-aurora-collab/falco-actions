@@ -6,9 +6,12 @@ resolve_image() {
     echo "::error::Expected an image repository without a tag or digest: $repository" >&2
     return 1
   fi
-  if [[ "$version" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-    printf '%s@%s\n' "$repository" "$version"
-  elif [[ "$version" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+  local tag='[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}'
+  local digest='sha256:[a-f0-9]{64}'
+  # The tag documents the release. Pull by digest so a moved tag cannot change it.
+  if [[ "$version" =~ ^($tag@)?$digest$ ]]; then
+    printf '%s@%s\n' "$repository" "${version##*@}"
+  elif [[ "$version" =~ ^${tag}$ ]]; then
     printf '%s:%s\n' "$repository" "$version"
   else
     echo "::error::Invalid image tag or SHA256 digest" >&2

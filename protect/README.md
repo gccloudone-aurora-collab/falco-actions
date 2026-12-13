@@ -40,7 +40,7 @@ The action adds [PID and namespace filters](https://tetragon.io/docs/concepts/tr
 | --- | --- | --- |
 | `policy-file` | Bundled policy | One file under the checkout. Relative paths start at the workspace root. |
 | `enforcer-image` | `quay.io/cilium/tetragon` | Published repository without a tag or digest. |
-| `enforcer-version` | `v1.8.0` | Tag or `sha256:…` digest. Tags are resolved to a digest before startup. |
+| `enforcer-version` | [Pinned tag and digest](./action.yaml) | Accepts a tag, `sha256:…` or `tag@sha256:…`. The digest takes precedence. |
 | `fail-on-enforcement` | `true` | Set to `false` for intentional denials in tests. Blocking remains active and normal step failures still count. |
 
 The step exposes `enforcer-image-ref`, `policy-name` and `container-id`. See the [PR workflow](../.github/workflows/test-protect.yaml) for allowed and denied examples.

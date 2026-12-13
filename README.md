@@ -39,6 +39,49 @@ The [bundled policy](./protect/policy.yaml) denies selected file opens in the ru
 
 See the [protection guide](./protect/README.md) for custom Tetragon policies, runner requirements, coverage limits and how to keep Falco replay. Existing Falco rule files stay with `/start` and `/analyze`.
 
+## Sensor image versions
+
+Omit the version inputs to use the images pinned in your GBS release.
+Each default pairs a readable tag with a SHA256 digest. GBS pulls by digest,
+so moving a registry tag cannot change the image used by that release.
+
+You can override each version with a tag (`v1.8.0`), a digest (`sha256:…`),
+or both (`v1.8.0@sha256:…`). Use all 64 lowercase hexadecimal characters
+of the registry digest. With both values, the tag is informational. GBS
+resolves a tag alone at runtime. If you switch repositories, override the
+version too unless the mirror serves the same digest.
+
+| Container | Version input | Where to set it |
+| --- | --- | --- |
+| Falco | `detector-version` | `start` in live mode or `analyze` for replay |
+| Strato Core | `capture-version` | `start` in analyze mode |
+| Tetragon | `enforcer-version` | `protect` |
+
+For example, set a Falco tag on the live step or supply a digest from a
+repository variable on the protection step.
+
+```yaml
+- uses: gccloudone-aurora-collab/ghost-based-sensors/start@v1.0.0
+  with:
+    mode: live
+    detector-version: '0.45.2'
+
+- uses: gccloudone-aurora-collab/ghost-based-sensors/protect@v1.0.0
+  with:
+    enforcer-version: ${{ vars.TETRAGON_DIGEST }}
+```
+
+For capture, leave the image inputs on `stop` unset. If the `start` step has
+`id: sensor`, pass `capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}`
+to `analyze` in the same job. This immutable reference takes precedence over
+`capture-image` and `capture-version`.
+
+Renovate tracks the Falco and Strato Core tags and digests in [start](./start/action.yaml)
+and [analyze](./analyze/action.yaml), the Tetragon pin in [protect](./protect/action.yaml),
+and the matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml).
+Keep each Renovate comment directly above its version. Strato Core uses
+`X.Y.Z-rN` so Renovate can pick up packaging revisions and skip candidate builds.
+
 ## Recording PR tests
 
 [PR Tests](./.github/workflows/pr-tests.yaml) uses GBS v1.0.0 to record the
