@@ -12,9 +12,10 @@
         "/^\\.github/workflows/pr-tests\\.yaml$/"
       ],
       "matchStrings": [
-        "# renovate: datasource=docker depName=(?<depName>\\S+)\\s+(?:default|CAPTURE_VERSION|DETECTOR_VERSION): '(?<currentValue>[^']+)'"
+        "# renovate: datasource=docker depName=(?<depName>\\S+)(?<indentation>\\s+)(?<depType>default|CAPTURE_VERSION|DETECTOR_VERSION): '(?<currentValue>[^@'\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})'"
       ],
-      "datasourceTemplate": "docker"
+      "datasourceTemplate": "docker",
+      "autoReplaceStringTemplate": "# renovate: datasource=docker depName={{{depName}}}{{{indentation}}}{{{depType}}}: '{{{newValue}}}@{{{newDigest}}}'"
     }
   ],
   "packageRules": [

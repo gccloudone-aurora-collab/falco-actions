@@ -8,9 +8,9 @@ inputs:
     description: Enforcement OCI repository without tag or digest
     default: 'quay.io/cilium/tetragon'
   enforcer-version:
-    description: Enforcement image tag or SHA256 digest
+    description: Enforcement image tag, SHA256 digest, or tag@sha256:digest
     # renovate: datasource=docker depName=quay.io/cilium/tetragon
-    default: 'v1.8.0'
+    default: 'v1.8.0@sha256:5ed9088a1582131d71b06c98e0d549a37a71ae63ab13aabefc7a47553c822a9d'
   fail-on-enforcement:
     description: Fail the job at cleanup if the policy intervened, even when the workload handled the error
     default: 'true'

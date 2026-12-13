@@ -12,9 +12,9 @@ permissions:
 
 env:
   # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
-  CAPTURE_VERSION: '1.0.0-r6'
+  CAPTURE_VERSION: '1.0.0-r6@sha256:7e6bddc74c7cf0ce8e50b81e1695589f2c4f66b92d5e8fd729f2e4c315367633'
   # renovate: datasource=docker depName=falcosecurity/falco
-  DETECTOR_VERSION: '0.45.2'
+  DETECTOR_VERSION: '0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e'
 
 jobs:
   static:
@@ -24,12 +24,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Extract digest-only inputs for GBS v1.0.0
+        id: pins
+        run: |
+          echo "capture=${CAPTURE_VERSION##*@}" >> "$GITHUB_OUTPUT"
+          echo "detector=${DETECTOR_VERSION##*@}" >> "$GITHUB_OUTPUT"
       - name: Record static tests with released GBS
         id: baseline
         uses: gccloudone-aurora-collab/ghost-based-sensors/start@f39420c58d767ec298f515f0c5a1e6d4290832c5 # v1.0.0
         with:
           mode: analyze
-          capture-version: ${{ env.CAPTURE_VERSION }}
+          capture-version: ${{ steps.pins.outputs.capture }}
       - run: bash test/test-resolve-image.sh
       - run: bash -n common/extract_evidence.sh && bash -n common/resolve_image.sh
       - run: python3 -m unittest discover -s test -p 'test_*.py'
@@ -43,7 +48,7 @@ jobs:
         if: "!cancelled() && steps.recorded.outcome == 'success'"
         uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@f39420c58d767ec298f515f0c5a1e6d4290832c5 # v1.0.0
         with:
-          detector-version: ${{ env.DETECTOR_VERSION }}
+          detector-version: ${{ steps.pins.outputs.detector }}
           capture-image-ref: ${{ steps.baseline.outputs.capture-image-ref }}
           extract-hashes: true
           extract-written-files: true

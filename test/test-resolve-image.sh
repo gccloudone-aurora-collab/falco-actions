@@ -9,6 +9,9 @@ digest="sha256:$(printf '%064d' 0)"
 expect_error 'Invalid image tag or SHA256 digest' resolve_image ghcr.io/org/image sha256:bad
 expect_error 'Expected an image repository without a tag or digest: ghcr.io/org/image:latest' resolve_image ghcr.io/org/image:latest latest
 expect_error 'Expected an image repository without a tag or digest: bad;command' resolve_image 'bad;command' latest
+for invalid in "v1@sha256:bad" "v1:$digest" "@$digest" "v1@v2@$digest" "bad/tag@$digest"; do
+  expect_error 'Invalid image tag or SHA256 digest' resolve_image ghcr.io/org/image "$invalid"
+done
 # Simulate a registry without Docker. Digest inputs must bypass tag inspection.
 (
   docker() {
@@ -23,6 +26,8 @@ expect_error 'Expected an image repository without a tag or digest: bad;command'
     [[ $(pin_image "$(resolve_image "$repository" v2.3.4)") == "$repository@$digest" ]]
     expected_pull="$repository@$digest"
     [[ $(pin_image "$(resolve_image "$repository" "$digest")") == "$expected_pull" ]]
+    [[ $(pin_image "$(resolve_image "$repository" "v2.3.4@$digest")") == "$expected_pull" ]]
+    [[ $(resolve_capture_image "" "$repository" "v2.3.4@$digest") == "$expected_pull" ]]
   done
   expected_pull="registry.example/capture@$digest"
   [[ $(resolve_capture_image "$expected_pull" ignored/repo ignored-tag) == "$expected_pull" ]]

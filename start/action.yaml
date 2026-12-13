@@ -26,15 +26,15 @@ inputs:
     description: 'Capture diagnostic log level'
     default: 'warning'
   detector-version:
-    description: 'Detector image tag or SHA256 digest'
+    description: 'Detector image tag, SHA256 digest, or tag@sha256:digest'
     type: string
     required: false
     # renovate: datasource=docker depName=falcosecurity/falco
-    default: '0.45.2'
+    default: '0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e'
   capture-version:
-    description: 'Capture image tag or SHA256 digest'
+    description: 'Capture image tag, SHA256 digest, or tag@sha256:digest'
     # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
-    default: '1.0.0-r6'
+    default: '1.0.0-r6@sha256:7e6bddc74c7cf0ce8e50b81e1695589f2c4f66b92d5e8fd729f2e4c315367633'
   config-file:
     description: 'Start action with a config file. Only used in analyze mode'
     type: string
