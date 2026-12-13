@@ -23,7 +23,8 @@ inputs:
     default: 'warning'
   capture-version:
     description: 'Capture image tag or SHA256 digest'
-    default: 'latest'
+    # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
+    default: '1.0.0-r6'
   capture-image-ref:
     description: 'Optional immutable image reference emitted by start; overrides image/version'
     default: ''
@@ -38,6 +39,7 @@ inputs:
   detector-version:
     description: 'Detector version to use'
     required: false
+    # renovate: datasource=docker depName=falcosecurity/falco
     default: '0.45.2'
   extract-connections:
     description: 'Extract connections'

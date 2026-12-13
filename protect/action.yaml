@@ -9,6 +9,7 @@ inputs:
     default: 'quay.io/cilium/tetragon'
   enforcer-version:
     description: Enforcement image tag or SHA256 digest
+    # renovate: datasource=docker depName=quay.io/cilium/tetragon
     default: 'v1.8.0'
   fail-on-enforcement:
     description: Fail the job at cleanup if the policy intervened, even when the workload handled the error

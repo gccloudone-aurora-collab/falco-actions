@@ -3,5 +3,29 @@
   "extends": [
     "config:best-practices",
     ":gitSignOff"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^(?:start|analyze|protect)/action\\.yaml$/",
+        "/^\\.github/workflows/pr-tests\\.yaml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=docker depName=(?<depName>\\S+)\\s+(?:default|CAPTURE_VERSION|DETECTOR_VERSION): '(?<currentValue>[^']+)'"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/gccloudone-aurora-collab/strato-core"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-r(?<build>\\d+)$"
+    }
   ]
 }

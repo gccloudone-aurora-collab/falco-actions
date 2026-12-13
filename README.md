@@ -39,6 +39,14 @@ The [bundled policy](./protect/policy.yaml) denies selected file opens in the ru
 
 See the [protection guide](./protect/README.md) for custom Tetragon policies, runner requirements, coverage limits and how to keep Falco replay. Existing Falco rule files stay with `/start` and `/analyze`.
 
+## Sensor image versions
+
+Renovate tracks the Falco and Strato Core tags in [start](./start/action.yaml)
+and [analyze](./analyze/action.yaml), the Tetragon tag in [protect](./protect/action.yaml),
+and the matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml).
+Keep each Renovate comment directly above its version. Strato Core uses
+`X.Y.Z-rN` so Renovate can pick up packaging revisions and skip candidate builds.
+
 ## Recording PR tests
 
 [PR Tests](./.github/workflows/pr-tests.yaml) uses GBS v1.0.0 to record the

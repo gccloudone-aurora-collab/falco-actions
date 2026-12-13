@@ -29,10 +29,12 @@ inputs:
     description: 'Detector version to use'
     type: string
     required: false
+    # renovate: datasource=docker depName=falcosecurity/falco
     default: '0.45.2'
   capture-version:
     description: 'Capture image tag or SHA256 digest'
-    default: 'latest'
+    # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
+    default: '1.0.0-r6'
   config-file:
     description: 'Start action with a config file. Only used in analyze mode'
     type: string
