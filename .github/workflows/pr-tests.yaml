@@ -236,18 +236,14 @@ jobs:
         with:
           persist-credentials: false
       - run: node --test test/protect.test.js
-      - name: Reject native Falco input
-        id: falco
-        continue-on-error: true
-        uses: ./protect
-        with:
-          policy-file: rules/cicd_rules.yaml
-      - name: Require a failed step without a privileged container
-        env:
-          OUTCOME: ${{ steps.falco.outcome }}
+      - name: Reject native Falco input before starting a privileged container
         run: |
-          test "$OUTCOME" = failure
-          test -z "$(docker ps -aq --filter label=ghost-based-sensors.protect=true)"
+          source test/expect-error.sh
+          expect_error 'Expected one named Tetragon TracingPolicy. Use /start or /analyze for Falco rules.' \
+            env 'INPUT_POLICY-FILE=rules/cicd_rules.yaml' 'INPUT_FAIL-ON-ENFORCEMENT=true' \
+            node protect/start.js
+          containers=$(docker ps -aq --filter label=ghost-based-sensors.protect=true)
+          test -z "$containers"
 
   enforce:
     runs-on: ubuntu-latest
