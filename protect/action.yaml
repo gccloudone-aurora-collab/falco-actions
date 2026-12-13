@@ -1,0 +1,27 @@
+name: Protect runner
+description: Enforce a job-scoped Tetragon policy for the remaining steps on a Linux runner
+inputs:
+  policy-file:
+    description: Path to one trusted kprobe TracingPolicy in the workspace. Defaults to the bundled CI policy.
+    default: ''
+  enforcer-image:
+    description: Enforcement OCI repository without tag or digest
+    default: 'quay.io/cilium/tetragon'
+  enforcer-version:
+    description: Enforcement image tag or SHA256 digest
+    default: 'v1.8.0'
+  fail-on-enforcement:
+    description: Fail the job at cleanup if the policy intervened, even when the workload handled the error
+    default: 'true'
+outputs:
+  enforcer-image-ref:
+    description: Immutable image reference used for enforcement
+  policy-name:
+    description: Name of the loaded policy
+  container-id:
+    description: Docker ID of this job's enforcement container
+runs:
+  using: node24
+  main: start.js
+  post: stop.js
+  post-if: always()

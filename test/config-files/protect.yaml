@@ -1,0 +1,20 @@
+# A disposable file for the custom policy integration test.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: protect-canary
+spec:
+  kprobes:
+    - call: security_file_open
+      syscall: false
+      args:
+        - index: 0
+          type: file
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: Equal
+              values: ["$GITHUB_WORKSPACE/protect-canary"]
+          matchActions:
+            - action: Override
+              argError: -13

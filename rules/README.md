@@ -2,6 +2,8 @@
 
 Use [github-runner-examples.yaml](github-runner-examples.yaml) as a starting point for Linux-hosted jobs. Its seven syscall rules describe observable events. A successful open for writing is evidence that a process obtained a writable file descriptor. To establish that the contents changed, compare the file or Git diff. Likewise, executing `git push` establishes an attempt. The Git exit status and remote result establish its outcome.
 
+For inline blocking, see [runner protection](../protect/README.md). The bundled Tetragon policy covers selected file operations from these examples. Keep Falco YAML for detection and replay, including conditions on completed events.
+
 ## Load an example in falco-actions
 
 Place the YAML at `.github/falco/github-runner-examples.yaml`. In a job that already uses the GC Cloud One capture workflow, start capture before checkout, run the workload, stop capture, then supply the file to the existing analysis step. The analysis runner needs a checkout that contains the rule file. This snippet assumes the start step has `id: sensor` and the stop step has `id: stop_sensor`.

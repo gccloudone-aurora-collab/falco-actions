@@ -1,0 +1,98 @@
+---
+name: Test Runner Protection
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test test/protect.test.js
+      - name: Reject native Falco input
+        id: falco
+        continue-on-error: true
+        uses: ./protect
+        with:
+          policy-file: rules/cicd_rules.yaml
+      - name: Require a failed step without a privileged container
+        env:
+          OUTCOME: ${{ steps.falco.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          test -z "$(docker ps -aq --filter label=falco-actions.protect=true)"
+
+  enforce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: ['', 'test/config-files/protect.yaml']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create writable fixtures before protection
+        run: |
+          printf 'fixture\n' > .github/workflows/protect-canary.yml
+          printf 'fixture\n' > protect-canary
+      - name: Enable protection
+        id: protect
+        uses: ./protect
+        with:
+          policy-file: ${{ matrix.policy }}
+          # Intentional denials below must still be enforced.
+          fail-on-enforcement: 'false'
+      - name: Check permissions from a later step
+        env:
+          CUSTOM_POLICY: ${{ matrix.policy }}
+        run: |
+          git config --local --get core.repositoryformatversion > /dev/null
+          python3 -I - <<'PY'
+          import errno
+          import os
+          from pathlib import Path
+
+          def denied(path, flags):
+              try:
+                  fd = os.open(path, flags)
+              except PermissionError as exc:
+                  assert exc.errno == errno.EACCES, exc
+              else:
+                  os.close(fd)
+                  raise AssertionError(f"Unexpected open of {path}")
+
+          workflow = Path(".github/workflows/protect-canary.yml")
+          canary = Path("protect-canary")
+          assert workflow.read_text() == "fixture\n"
+          if os.environ["CUSTOM_POLICY"]:
+              denied(canary, os.O_RDONLY)
+              workflow.write_text("allowed\n")
+          else:
+              denied(workflow, os.O_WRONLY)
+              denied(workflow, os.O_RDWR)
+              denied(".git/config", os.O_RDONLY)
+              denied("/proc/self/environ", os.O_RDONLY)
+              assert canary.read_text() == "fixture\n"
+              canary.write_text("allowed\n")
+          PY
+      - name: Confirm immutable image and kernel enforcement counters
+        env:
+          IMAGE: ${{ steps.protect.outputs.enforcer-image-ref }}
+          CONTAINER: ${{ steps.protect.outputs.container-id }}
+          POLICY: ${{ steps.protect.outputs.policy-name }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE" =~ ^quay.io/cilium/tetragon@sha256:[a-f0-9]{64}$ ]]
+          docker exec "$CONTAINER" tetra tracingpolicy list -o json |
+            jq -e --arg name "$POLICY" 'any(.policies[]; .name == $name and (.stats.action_counters.override | tonumber) > 0)'
