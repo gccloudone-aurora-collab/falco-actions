@@ -3,6 +3,9 @@ name: 'Ghost-Based Sensors - Stop'
 description: 'Stop live monitoring and report detections, or finish capture and upload the evidence'
 author: 'The Falco Authors'
 inputs:
+  artifact-prefix:
+    description: 'Prefix for capture and hashes artifact names. Use the same prefix for stop and analyze.'
+    default: ''
   mode:
     description: 'Stop action with a mode. Can be live or analyze'
     default: 'live'
@@ -147,7 +150,7 @@ runs:
     if: ${{ inputs.mode == 'analyze' }}
     uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
     with:
-      name: capture
+      name: ${{ inputs.artifact-prefix }}capture
       path: |
         /tmp/capture.scap
         /tmp/capture-metadata.json
@@ -185,5 +188,5 @@ runs:
     if: ${{ inputs.mode == 'analyze' }}
     uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
     with:
-      name: hashes
+      name: ${{ inputs.artifact-prefix }}hashes
       path: /tmp/hashes.txt

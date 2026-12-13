@@ -1,0 +1,316 @@
+---
+name: PR Tests
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  static:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record static tests with released GBS
+        id: baseline
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@f39420c58d767ec298f515f0c5a1e6d4290832c5 # v1.0.0
+        with:
+          mode: analyze
+      - run: bash test/test-resolve-image.sh
+      - run: bash -n common/extract_evidence.sh && bash -n common/resolve_image.sh
+      - run: python3 -m unittest discover -s test -p 'test_*.py'
+      - name: Stop recording
+        id: recorded
+        if: always() && steps.baseline.outcome == 'success'
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@f39420c58d767ec298f515f0c5a1e6d4290832c5 # v1.0.0
+        with:
+          mode: analyze
+      - name: Report baseline activity
+        if: "!cancelled() && steps.recorded.outcome == 'success'"
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@f39420c58d767ec298f515f0c5a1e6d4290832c5 # v1.0.0
+        with:
+          capture-image-ref: ${{ steps.baseline.outputs.capture-image-ref }}
+          extract-hashes: true
+          extract-written-files: true
+
+  # Keep synthetic evidence separate from the released recorder's artifacts.
+  capture-and-analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Pull published capture container
+        id: image
+        env:
+          CAPTURE_IMAGE: ghcr.io/gccloudone-aurora-collab/strato-core
+          CAPTURE_VERSION: 'latest'
+        run: |
+          set -euo pipefail
+
+          source common/resolve_image.sh
+
+          ref=$(resolve_image "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
+          ref=$(pin_image "$ref")
+
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+          docker run --rm \
+            --user 65532:65532 \
+            "$ref" --version
+
+          docker run --rm \
+            --user 65532:65532 \
+            "$ref" -G fields > /tmp/capture-fields.tsv
+
+          grep -F 'proc.exepath' /tmp/capture-fields.tsv
+          grep -F 'evt.type' /tmp/capture-fields.tsv
+          grep -F 'evt.rawres' /tmp/capture-fields.tsv
+      - uses: ./start
+        id: sensor
+        with:
+          mode: analyze
+          capture-image-ref: ${{ steps.image.outputs.ref }}
+      - name: Generate evidence
+        run: |
+          /usr/bin/touch /tmp/capture-workload-evidence
+          /usr/bin/curl -fsS https://example.com/ -o /tmp/capture-workload-response
+          sleep 3
+      - uses: ./stop
+        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        with:
+          mode: analyze
+          artifact-prefix: integration-
+      - uses: ./analyze
+        with:
+          artifact-prefix: integration-
+          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+          extract-hashes: true
+          extract-written-files: true
+      - name: Debug process evidence
+        run: |
+          echo "=== Process evidence ==="
+          head -50 /tmp/proc.txt
+
+          echo "=== Captured executable paths ==="
+          jq -r '.["proc.exepath"]' /tmp/proc.txt | sort -u
+
+          echo "=== Touch events ==="
+          docker run --rm \
+            --user 65532:65532 \
+            --network none \
+            -v /tmp/capture.scap:/tmp/capture.scap:ro \
+            --entrypoint strato \
+            "${{ steps.image.outputs.ref }}" \
+            -n \
+            -r /tmp/capture.scap \
+            -Y 'proc.name == "touch"' \
+            -T fields \
+            -e evt.type \
+            -e evt.rawres \
+            -e proc.name \
+            -e proc.exepath
+
+      - name: Verify capture and report contents
+        run: |
+          set -euo pipefail
+
+          test -s /tmp/capture.scap
+          test -s /tmp/report_output.md
+
+          jq -e '.capture_tool == "dumpcalls" and .capture_engine == "modern_bpf"' \
+            /tmp/capture-metadata.json
+
+          jq -se --arg expected "$(readlink -f /usr/bin/touch)" \
+            'any(.[]; .["proc.name"] == "touch" and .["proc.exepath"] == $expected)' \
+            /tmp/proc.txt
+
+          jq -se 'any(.[]; .["fd.name"] == "/tmp/capture-workload-evidence")' \
+            /tmp/files_written.txt
+
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./start
+        id: sensor
+        with:
+          mode: live
+      - run: sleep 5
+      - uses: ./stop
+        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        with:
+          mode: live
+
+  test-monitoring-live:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start monitoring
+        uses: ./start
+        with:
+          mode: live
+          detector-version: '0.45.2'
+          verbose: true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read Sensitive File
+        run: |
+          sleep 3
+          docker run --rm --privileged ubuntu cat /etc/shadow
+          sleep 3
+
+      - name: Id
+        run: |
+          id
+          groups
+
+      - name: Stop monitoring
+        if: always()
+        uses: ./stop
+        with:
+          mode: live
+          verbose: true
+
+  test-monitoring-live-custom-rule:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start monitoring
+        uses: ./start
+        with:
+          cicd-rules: false
+          mode: live
+          detector-version: '0.45.2'
+          custom-rule-file: '${{ github.workspace }}/rules/cicd_rules.yaml'
+          verbose: true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Overwrite Source Code
+        shell: bash
+        run: |
+          sleep 3
+          echo "pwned" > ${{ github.workspace }}/pwn.txt
+          sleep 3
+
+      - name: Stop monitoring
+        if: always()
+        uses: ./stop
+        with:
+          mode: live
+          verbose: true
+
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test test/protect.test.js
+      - name: Reject native Falco input
+        id: falco
+        continue-on-error: true
+        uses: ./protect
+        with:
+          policy-file: rules/cicd_rules.yaml
+      - name: Require a failed step without a privileged container
+        env:
+          OUTCOME: ${{ steps.falco.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          test -z "$(docker ps -aq --filter label=ghost-based-sensors.protect=true)"
+
+  enforce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: ['', 'test/config-files/protect.yaml']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create writable fixtures before protection
+        run: |
+          printf 'fixture\n' > .github/workflows/protect-canary.yml
+          printf 'fixture\n' > protect-canary
+      - name: Enable protection
+        id: protect
+        uses: ./protect
+        with:
+          policy-file: ${{ matrix.policy }}
+          # Intentional denials below must still be enforced.
+          fail-on-enforcement: 'false'
+      - name: Check permissions from a later step
+        env:
+          CUSTOM_POLICY: ${{ matrix.policy }}
+        run: |
+          git config --local --get core.repositoryformatversion > /dev/null
+          python3 -I - <<'PY'
+          import errno
+          import os
+          from pathlib import Path
+
+          def denied(path, flags):
+              try:
+                  fd = os.open(path, flags)
+              except PermissionError as exc:
+                  assert exc.errno == errno.EACCES, exc
+              else:
+                  os.close(fd)
+                  raise AssertionError(f"Unexpected open of {path}")
+
+          workflow = Path(".github/workflows/protect-canary.yml")
+          canary = Path("protect-canary")
+          assert workflow.read_text() == "fixture\n"
+          if os.environ["CUSTOM_POLICY"]:
+              denied(canary, os.O_RDONLY)
+              workflow.write_text("allowed\n")
+          else:
+              denied(workflow, os.O_WRONLY)
+              denied(workflow, os.O_RDWR)
+              denied(".git/config", os.O_RDONLY)
+              denied("/proc/self/environ", os.O_RDONLY)
+              assert canary.read_text() == "fixture\n"
+              canary.write_text("allowed\n")
+          PY
+      - name: Confirm immutable image and kernel enforcement counters
+        env:
+          IMAGE: ${{ steps.protect.outputs.enforcer-image-ref }}
+          CONTAINER: ${{ steps.protect.outputs.container-id }}
+          POLICY: ${{ steps.protect.outputs.policy-name }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE" =~ ^quay.io/cilium/tetragon@sha256:[a-f0-9]{64}$ ]]
+          docker exec "$CONTAINER" tetra tracingpolicy list -o json |
+            jq -e --arg name "$POLICY" 'any(.policies[]; .name == $name and (.stats.action_counters.override | tonumber) > 0)'
