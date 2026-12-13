@@ -47,3 +47,34 @@ See [ghost-based-sensors-demo](https://github.com/gccloudone-aurora-collab/ghost
 ## Acknowledgements
 
 Ghost-Based Sensors is an independent fork of [Falco Actions](https://github.com/falcosecurity/falco-actions) by The Falco Authors. GC Cloud One adapted the original actions and documentation for GBS and maintains the project under the [Apache License 2.0](./LICENSE).
+
+## Releases
+
+GBS versions `start`, `stop`, `analyze` and `protect` together. Choose the same
+[release](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/releases)
+for every GBS step. For example, once v1.0.0 is published, use
+`gccloudone-aurora-collab/ghost-based-sensors/start@v1.0.0` and
+`gccloudone-aurora-collab/ghost-based-sensors/stop@v1.0.0`.
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) for commits
+on `main`. When squash merging, keep the prefix in the final commit title.
+
+| Example commit | Version change after v1.0.0 |
+| --- | --- |
+| `fix(analyze): report outbound IP addresses` | Patch |
+| `feat(protect): support custom policies` | Minor |
+| `feat(start)!: remove the legacy capture input` | Major |
+
+A `BREAKING CHANGE:` footer also signals a major change. Routine `docs:` and
+`chore:` commits alone do not start a release.
+
+On pushes to `main`, [Release Please](./.github/workflows/release-please.yaml)
+opens or updates a release PR with the proposed changelog, `version.txt` and
+release manifest. The first release starts at v1.0.0 and includes changes after
+the GBS rebrand. Review the notes and merge the release PR to publish the
+GitHub Release and its exact version tag. To retry, run **Release Please**
+manually on `main`.
+
+The workflow uses the built-in `GITHUB_TOKEN`. Under **Settings → Actions →
+General → Workflow permissions**, enable **Allow GitHub Actions to create and
+approve pull requests**. The workflow does not approve or merge its own PRs.
