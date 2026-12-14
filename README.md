@@ -82,7 +82,66 @@ and the matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml).
 Keep each Renovate comment directly above its version. Strato Core uses
 `X.Y.Z-rN` so Renovate can pick up packaging revisions and skip candidate builds.
 
+## Reputation checks
+
+GBS can check outbound IP addresses, DNS names and executable SHA-256 hashes
+against the VirusTotal database. This optional feature requires a
+[VirusTotal API key](https://docs.virustotal.com/reference/getting-started).
+Without a key, GBS skips lookups and leaves the report columns unchanged.
+
+Store the key as a GitHub Actions secret named `REPUTATION_API_KEY`. To check
+both IP addresses and DNS names, configure a trusted `/analyze` step as follows.
+
+```yaml
+- uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
+  with:
+    reputation-api-key: ${{ secrets.REPUTATION_API_KEY }}
+    reputation-dns: true
+```
+
+**Check what you can disclose before enabling lookups.** VirusTotal warns that
+[queried indicators can become visible to the community](https://docs.virustotal.com/reference/domain-info).
+Use a key [licensed for your workflow](https://docs.virustotal.com/reference/public-vs-premium-api).
+Keep secrets away from untrusted pull requests and captures.
+
+- GBS queries public IP addresses when `extract-connections` is enabled (default).
+- DNS lookups require both `reputation-dns: true` and `extract-dns: true` (extraction
+  defaults to on). GBS skips single-label names and common local suffixes such as
+  `.internal` and `.local`. Other names can still identify private systems.
+  A DNS query alone does not establish that a connection succeeded.
+- With `extract-hashes: true`, GBS also queries executable SHA-256 values.
+  It sends no file contents, filenames, process details or SCAP files to VirusTotal.
+
+Existing workflows can keep using the `VT_API_KEY` environment variable.
+The `reputation-api-key` input takes precedence and passes the key only to the lookup step.
+
+The report shows the VirusTotal community score separately from the number of
+engines that flagged an indicator as malicious or suspicious. The `reputation` column uses the following rules.
+
+| Verdict | Meaning |
+| --- | --- |
+| Suspicious | At least three engines in either category |
+| Review | One or two flags in either category, with neither count reaching three |
+| No detections | Engines returned results with zero flags. This does not establish safety. |
+| Unknown | No usable analysis or a failed lookup |
+| Skipped | Invalid or excluded indicator, or lookups stopped before this check |
+
+GBS checks each unique indicator once per analysis. It stops starting new
+requests after 30 seconds, a quota or authentication error, or a network
+failure. Existing results and original evidence remain available. Reputation
+alone never blocks a process or fails the job.
+
 ## Recording PR tests
+
+The **Live reputation checks** job uses the `GBS` environment's
+`REPUTATION_API_KEY` secret on a separate runner. It runs for human-authored
+PRs from branches in this repository and manual runs on `main`. Fork and bot
+PRs still run the offline reputation tests.
+
+The job queries only `1.1.1.1`, `github.com` and the SHA-256 of an empty file.
+Each result must include a verdict, a community score and engine counts.
+The job fails on missing credentials, unavailable results or exhausted quota.
+The regular `/analyze` step keeps its advisory behaviour.
 
 [PR Tests](./.github/workflows/pr-tests.yaml) uses GBS v1.0.0 to record the
 `static` job after checkout. Review `capture`, `hashes` and the static security

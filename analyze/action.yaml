@@ -81,6 +81,12 @@ inputs:
     type: string
     default: 'src/filters.config'
     required: false
+  reputation-api-key:
+    description: 'API key for external reputation checks on outbound IPs and extracted SHA-256 hashes'
+    default: ''
+  reputation-dns:
+    description: 'Include DNS names in external reputation checks. Enable only for non-sensitive names.'
+    default: 'false'
   openai-model:
     description: "Open AI model to use for summary"
     type: string
@@ -215,7 +221,7 @@ runs:
       outbound_evidence=$(mktemp /tmp/outbound-evidence.XXXXXX)
       trap 'rm -f "$outbound_evidence"' EXIT
       "${{github.action_path}}/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "$outbound_evidence"
-      # Keep the fd.sip key consumed by the report and VirusTotal integration.
+      # Keep the fd.sip key consumed by the report and reputation checks.
       jq -c '{"fd.sip": (."fd.sip.v4" // ."fd.sip.v6")} + del(."fd.sip.v4", ."fd.sip.v6")' \
         "$outbound_evidence" > /tmp/outbound.txt
 
@@ -274,6 +280,7 @@ runs:
       DNS_FILTER='evt.type in {"recvmsg", "read", "recv", "recvfrom"} and fd.rport == 53 and fd.l4proto == "udp"'
       DNS_OUTPUT="%evt.buffer"
       ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$DNS_FILTER" "$DNS_OUTPUT" "/tmp/buffers.txt"
+      : > /tmp/dns_extract_json.txt
       if [[ ! -s /tmp/buffers.txt ]]; then
         echo "Warning: No contacted DNS domains found"
         exit 0
@@ -327,6 +334,29 @@ runs:
       fi
       mv steps.json /tmp/steps.json
       
+  - name: Run reputation checks
+    id: reputation
+    if: ${{ inputs.reputation-api-key != '' || env.VT_API_KEY != '' }}
+    shell: bash
+    env:
+      REPUTATION_API_KEY: ${{ inputs.reputation-api-key || env.VT_API_KEY }}
+      ACTION_PATH: ${{ github.action_path }}
+      LOOKUP_IPS: ${{ inputs.extract-connections }}
+      LOOKUP_DNS: ${{ inputs.extract-dns == 'true' && inputs.reputation-dns == 'true' }}
+      LOOKUP_HASHES: ${{ inputs.extract-hashes }}
+    run: |
+      directory=$(mktemp -d /tmp/gbs-reputation.XXXXXXXX)
+      args=()
+      if [[ "$LOOKUP_IPS" == true ]]; then args+=(--ips /tmp/outbound.txt); fi
+      if [[ "$LOOKUP_DNS" == true ]]; then args+=(--domains /tmp/dns_extract_json.txt); fi
+      if [[ "$LOOKUP_HASHES" == true ]]; then args+=(--hashes /tmp/hashes.txt); fi
+      if python3 -I "$ACTION_PATH/src/integrations/reputation.py" --output-dir "$directory" "${args[@]}"; then
+        echo "directory=$directory" >> "$GITHUB_OUTPUT"
+      else
+        rm -rf -- "$directory"
+        echo '::warning::Reputation checks failed. Reporting original evidence.'
+      fi
+
   - name: Build summary
     shell: bash
     env:
@@ -334,6 +364,11 @@ runs:
       REPO: ${{ github.repository }}
       VERBOSE: ${{ inputs.verbose }}
       GITHUB_TOKEN: ${{ github.token }}
+      REPUTATION_DIRECTORY: ${{ steps.reputation.outputs.directory }}
+      ACTION_PATH: ${{ github.action_path }}
+      EXTRACT_IPS: ${{ inputs.extract-connections }}
+      EXTRACT_DNS: ${{ inputs.extract-dns }}
+      EXTRACT_HASHES: ${{ inputs.extract-hashes }}
       OPENAI_MODEL: ${{ inputs.openai-model }}
       OPENAI_USER_PROMPT: ${{ inputs.openai-user-prompt }}
     run: |
@@ -394,23 +429,19 @@ runs:
         python3 ${{github.action_path}}/src/json_to_md.py /tmp/files_written.txt >> /tmp/report_output.md
       fi
 
-      # Contacted IPs
-      if [[ -s /tmp/outbound.txt ]]; then
-        echo "## Contacted IPs" >> /tmp/report_output.md
-        if ${{ env.VT_API_KEY != '' }}; then
-          echo "Querying VirusTotal for IPs"
-          python3 ${{github.action_path}}/src/integrations/virustotal/vt_script.py /tmp/outbound.txt --mode ips >> /tmp/outbound_vt.txt
-          python3 ${{github.action_path}}/src/json_to_md.py /tmp/outbound_vt.txt >> /tmp/report_output.md
-        else
-          python3 ${{github.action_path}}/src/json_to_md.py /tmp/outbound.txt >> /tmp/report_output.md
+      # Prefer this run's enriched copies, keeping the raw evidence intact.
+      report_evidence() {
+        local enabled=$1 title=$2 name=$3 file="/tmp/$3"
+        if [[ "$enabled" != true || ! -s "$file" ]]; then return 0; fi
+        if [[ -n "$REPUTATION_DIRECTORY" && -s "$REPUTATION_DIRECTORY/$name" ]]; then
+          file="$REPUTATION_DIRECTORY/$name"
         fi
-      fi
-
-      # DNS
-      if [[ -s /tmp/dns_extract_json.txt ]]; then
-        echo "## Contacted DNS Domains" >> /tmp/report_output.md
-        python3 ${{github.action_path}}/src/json_to_md.py /tmp/dns_extract_json.txt >> /tmp/report_output.md
-      fi
+        echo "## $title" >> /tmp/report_output.md
+        python3 "$ACTION_PATH/src/json_to_md.py" "$file" >> /tmp/report_output.md
+        echo "" >> /tmp/report_output.md
+      }
+      report_evidence "$EXTRACT_IPS" "Contacted IPs" outbound.txt
+      report_evidence "$EXTRACT_DNS" "Contacted DNS Domains" dns_extract_json.txt
 
       # Containers
       if [[ -s /tmp/containers.txt ]]; then
@@ -418,19 +449,10 @@ runs:
         python3 ${{github.action_path}}/src/json_to_md.py /tmp/containers.txt >> /tmp/report_output.md
       fi
 
-      # Hashes
-      if [[ -s /tmp/hashes.txt ]]; then
-        echo "## Executable Hashes" >> /tmp/report_output.md
-        if ${{ env.VT_API_KEY != '' }}; then
-          echo "Querying VirusTotal for hashes"
-          python3 ${{github.action_path}}/src/integrations/virustotal/vt_script.py /tmp/hashes.txt --mode hashes >> /tmp/hashes_vt.txt
-          python3 ${{github.action_path}}/src/json_to_md.py /tmp/hashes_vt.txt >> /tmp/report_output.md
-        else
-          python3 ${{github.action_path}}/src/json_to_md.py /tmp/hashes.txt >> /tmp/report_output.md
-        fi
-      fi  
-
-      echo "" >> /tmp/report_output.md
+      report_evidence "$EXTRACT_HASHES" "Executable Hashes" hashes.txt
+      if [[ "$REPUTATION_DIRECTORY" == /tmp/gbs-reputation.???????? ]]; then
+        rm -rf -- "$REPUTATION_DIRECTORY"
+      fi
 
       # If OpenAI API key is set, create a brief summary using OpenAI
       if ${{ env.OPENAI_API_KEY != '' }}; then
