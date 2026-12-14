@@ -2,7 +2,10 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:best-practices",
-    ":gitSignOff"
+    ":gitSignOff",
+    ":semanticCommits",
+    ":semanticCommitTypeAll(chore)",
+    ":semanticCommitScope(deps)"
   ],
   "customManagers": [
     {
@@ -20,13 +23,56 @@
   ],
   "packageRules": [
     {
+      "description": "Manage Strato Core independently",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
         "ghcr.io/gccloudone-aurora-collab/strato-core"
       ],
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-r(?<build>\\d+)$"
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-r(?<build>\\d+)$",
+      "groupName": "Strato Core container",
+      "groupSlug": "strato-core",
+      "groupSingleUpdates": true,
+      "separateMajorMinor": false,
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "Manage Falco independently",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "**/falcosecurity/falco",
+        "falcosecurity/falco"
+      ],
+      "groupName": "Falco container",
+      "groupSlug": "falco",
+      "groupSingleUpdates": true,
+      "separateMajorMinor": false,
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "Manage Tetragon independently",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "**/cilium/tetragon",
+        "cilium/tetragon"
+      ],
+      "groupName": "Tetragon container",
+      "groupSlug": "tetragon",
+      "groupSingleUpdates": true,
+      "separateMajorMinor": false,
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "GitHub Actions updates are CI maintenance",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "semanticCommitType": "ci"
     }
   ]
 }
