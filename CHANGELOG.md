@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.2.1...v1.3.0) (2026-12-14)
+
+
+### Features
+
+* **analyze:** expose detection-count for downstream jobs ([#52](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/52)) ([e919768](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/e9197686173fd110ad3dac46f407a96c01c35f9a))
+* **analyze:** expose replay detection count for downstream jobs ([e919768](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/e9197686173fd110ad3dac46f407a96c01c35f9a))
+
 ## [1.2.1](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.2.0...v1.2.1) (2026-12-14)
 
 
