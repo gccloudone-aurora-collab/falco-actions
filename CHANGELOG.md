@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.2.0...v1.2.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **analyze:** retain container IDs when image metadata is missing ([#51](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/51)) ([f9bb39d](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/f9bb39dad9f54132811df519dadbe33b0a20071c))
+* centralize Python dependencies with uv ([#49](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/49)) ([ad450f3](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/ad450f3d042a2afccd403d2b8b29bb7686d9088e))
+
 ## [1.2.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.1.0...v1.2.0) (2026-12-14)
 
 
