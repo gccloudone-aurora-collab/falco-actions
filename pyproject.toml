@@ -1,0 +1,14 @@
+[project]
+name = "ghost-based-sensors-tools"
+# This dependency environment is not published. GBS releases use version.txt.
+version = "0.0.0"
+description = "Python dependencies for Ghost-Based Sensors reporting"
+requires-python = ">=3.10"
+dependencies = ["click==8.5.1"]
+
+[project.optional-dependencies]
+openai = ["openai==3.60.0", "httpx==0.29.0"]
+
+[tool.uv]
+# Actions execute scripts directly from the checkout.
+package = false

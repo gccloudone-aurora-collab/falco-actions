@@ -119,6 +119,14 @@ runs:
         fi
         mv steps.json /tmp/steps.json
 
+    - name: Install uv for live reporting
+      if: ${{ inputs.mode == 'live' }}
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: latest-known
+        require-checksums: true
+        enable-cache: false
+
     - name: Build Live Summary
       if: ${{ inputs.mode == 'live' }}
       shell: bash
@@ -129,19 +137,21 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
         OWNER: ${{ github.repository_owner }}
+        UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/gbs-stop-venv
       run: |
         if [[ "$VERBOSE" == "true" ]]; then
           set -x
         fi
 
-        python3 -m pip install -r $ACTION_PATH/../common/requirements.txt
+        uv sync --locked --no-default-groups --python python3 --project "$ACTION_PATH/.."
+        report_python="$UV_PROJECT_ENVIRONMENT/bin/python"
         ls -al /tmp
         # Detection events
         if [[ -s /tmp/detection_events.json ]]; then
           echo "Printing triggered rules in Job summary"
           echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
           echo "## Detection Events" >> /tmp/report_output.md
-          content=$(python3 $ACTION_PATH/../common/events_to_md.py /tmp/detection_events.json /tmp/steps.json)
+          content=$("$report_python" "$ACTION_PATH/../common/events_to_md.py" /tmp/detection_events.json /tmp/steps.json)
           echo "$content" >> /tmp/report_output.md
           cat /tmp/report_output.md
           cat /tmp/report_output.md >> $GITHUB_STEP_SUMMARY
