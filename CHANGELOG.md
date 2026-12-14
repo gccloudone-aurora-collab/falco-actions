@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.1.0...v1.2.0) (2026-12-14)
+
+
+### Features
+
+* **analyze:** add opt-in reputation checks for DNS domains ([#42](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/42)) ([de90f60](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/de90f60c6ab61cea365f668321651c7a2ee8c8d4))
+
 ## [1.1.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.0.0...v1.1.0) (2026-12-13)
 
 
