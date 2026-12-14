@@ -1,14 +1,20 @@
 # From a working GitHub Actions workflow to Falco behavior rules
 
-Copy one prompt at a time into ChatGPT. Replace the bracketed inputs and attach the files for that stage. Each prompt works in a fresh chat. The defaults use the `main` branch of [Ghost-Based Sensors (GBS)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors), generate files for you to upload, and report deviations as warnings.
+Copy one prompt at a time into ChatGPT. Replace the bracketed inputs and attach the files for that
+stage. Each prompt works in a fresh chat. The defaults use the `main` branch of
+[Ghost-Based Sensors (GBS)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors),
+generate files for you to upload, and report deviations as warnings.
 
-| Stage | Give ChatGPT | Get back |
-|---|---|---|
-| 1. Collect a baseline | Working workflow YAML and repository context | A full workflow that captures and analyzes each selected job |
-| 2. Generate rules | That workflow, run URLs, report and evidence ZIPs | One native Falco YAML rule file per job or distinct matrix profile |
-| 3. Use the rules | Working baseline workflow and reviewed rule files | A full operational workflow with each capture replayed against its matching rules |
+| Stage                 | Give ChatGPT                                      | Get back                                                                          |
+| --------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 1. Collect a baseline | Working workflow YAML and repository context      | A full workflow that captures and analyzes each selected job                      |
+| 2. Generate rules     | That workflow, run URLs, report and evidence ZIPs | One native Falco YAML rule file per job or distinct matrix profile                |
+| 3. Use the rules      | Working baseline workflow and reviewed rule files | A full operational workflow with each capture replayed against its matching rules |
 
-For example, the first attempt of the GoC validation job produced `security-report-validate-1.zip` and `evidence-validate-1.zip`. The report ZIP held `report_output.md`. The evidence ZIP held `capture.scap`, `capture-metadata.json` and `hashes.txt`. Attach both ZIPs and the run URL to prompt 2.
+For example, the first attempt of the GoC validation job produced `security-report-validate-1.zip`
+and `evidence-validate-1.zip`. The report ZIP held `report_output.md`. The evidence ZIP held
+`capture.scap`, `capture-metadata.json` and `hashes.txt`. Attach both ZIPs and the run URL to
+prompt 2.
 
 ## 1. Enhance a working workflow to collect baselines
 
@@ -94,7 +100,30 @@ Upstream usage example: https://github.com/falcosecurity/falco-actions/blob/be9d
 
 ## Sources and worked examples
 
-- **GBS inputs and artifact names.** These manifests show the capture image output, fixed artifact names, replay inputs, and report naming at the revision checked for this guide. Recheck the selected ref when reusing the prompts. [Start](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/start/action.yaml) · [Stop](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/stop/action.yaml) · [Analyze](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/analyze/action.yaml)
-- **Workflow and artifact handling.** Use these references for status guards, permissions, archive pattern matching and deletion after a successful merge. [GitHub Actions expressions](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions) · [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) · [Artifact merge inputs](https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/merge/action.yml)
-- **Rule authoring.** Use the field types to select valid comparisons and the exception documentation to express an allowed process and target together. [Falco fields](https://falco.org/docs/reference/rules/supported-fields/) · [Conditions](https://falco.org/docs/concepts/rules/conditions/) · [Exceptions](https://falco.org/docs/concepts/rules/exceptions/)
-- **Worked GoC example.** Use these as references for capture placement and rule structure. Derive each new job’s exceptions from its own evidence. [PR validation baseline workflow](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/blob/0647ef07618b8109f5166eeef793bb0e3cc53dba/.github/workflows/pr-validate-goc-root-ca.yml) · [Validation run](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/runs/48709857210) · [Update-check rules](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/blob/0647ef07618b8109f5166eeef793bb0e3cc53dba/.github/falco/check-and-download.yaml)
+- **GBS inputs and artifact names.** These manifests show the capture image output, fixed artifact
+  names, replay inputs, and report naming at the revision checked for this guide. Recheck the
+  selected ref when reusing the prompts.
+  [Start](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/start/action.yaml)
+  ·
+  [Stop](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/stop/action.yaml)
+  ·
+  [Analyze](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/blob/a5ddfa5bc1bf0b5d04c9b3679c23acbb14737b95/analyze/action.yaml)
+- **Workflow and artifact handling.** Use these references for status guards, permissions, archive
+  pattern matching and deletion after a successful merge.
+  [GitHub Actions expressions](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions)
+  ·
+  [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
+  ·
+  [Artifact merge inputs](https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/merge/action.yml)
+- **Rule authoring.** Use the field types to select valid comparisons and the exception
+  documentation to express an allowed process and target together.
+  [Falco fields](https://falco.org/docs/reference/rules/supported-fields/) ·
+  [Conditions](https://falco.org/docs/concepts/rules/conditions/) ·
+  [Exceptions](https://falco.org/docs/concepts/rules/exceptions/)
+- **Worked GoC example.** Use these as references for capture placement and rule structure. Derive
+  each new job’s exceptions from its own evidence.
+  [PR validation baseline workflow](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/blob/0647ef07618b8109f5166eeef793bb0e3cc53dba/.github/workflows/pr-validate-goc-root-ca.yml)
+  ·
+  [Validation run](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/runs/48709857210)
+  ·
+  [Update-check rules](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/blob/0647ef07618b8109f5166eeef793bb0e3cc53dba/.github/falco/check-and-download.yaml)

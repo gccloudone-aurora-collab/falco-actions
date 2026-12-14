@@ -1,0 +1,14 @@
+---
+extends: default
+rules:
+  # Workflow expressions, digest pins and shell blocks cannot wrap arbitrarily.
+  line-length: disable
+  indentation:
+    spaces: 2
+    indent-sequences: true
+  comments:
+    min-spaces-from-content: 1
+  braces:
+    max-spaces-inside: 1
+  truthy:
+    check-keys: false

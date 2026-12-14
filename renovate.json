@@ -31,12 +31,8 @@
   "packageRules": [
     {
       "description": "Manage Strato Core independently",
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "ghcr.io/gccloudone-aurora-collab/strato-core"
-      ],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/gccloudone-aurora-collab/strato-core"],
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-r(?<build>\\d+)$",
       "groupName": "Strato Core container",
       "groupSlug": "strato-core",
@@ -46,13 +42,8 @@
     },
     {
       "description": "Manage Falco independently",
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "**/falcosecurity/falco",
-        "falcosecurity/falco"
-      ],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["**/falcosecurity/falco", "falcosecurity/falco"],
       "groupName": "Falco container",
       "groupSlug": "falco",
       "groupSingleUpdates": true,
@@ -61,13 +52,8 @@
     },
     {
       "description": "Manage Tetragon independently",
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "**/cilium/tetragon",
-        "cilium/tetragon"
-      ],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["**/cilium/tetragon", "cilium/tetragon"],
       "groupName": "Tetragon container",
       "groupSlug": "tetragon",
       "groupSingleUpdates": true,
@@ -76,9 +62,7 @@
     },
     {
       "description": "GitHub Actions updates are CI maintenance",
-      "matchManagers": [
-        "github-actions"
-      ],
+      "matchManagers": ["github-actions"],
       "semanticCommitType": "ci"
     }
   ]

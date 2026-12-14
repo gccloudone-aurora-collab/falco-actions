@@ -1,3 +1,4 @@
+---
 # Modified by GC Cloud One for Ghost-Based Sensors.
 name: 'Ghost-Based Sensors - Stop'
 description: 'Stop live monitoring and report detections, or finish capture and upload the evidence'
@@ -24,169 +25,169 @@ inputs:
 runs:
   using: 'composite'
   steps:
-  - name: Validate mode
-    shell: bash
-    env:
-      MODE: ${{ inputs.mode }}
-      ACTION_PATH: ${{ github.action_path }}
-    run: |
-      source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_mode "$MODE"
-  - name: Stop sensor container
-    id: stop_sensor
-    shell: bash
-    env:
-      MODE: ${{ inputs.mode }}
-      VERBOSE: ${{ inputs.verbose }}
-      CAPTURE_IMAGE: ${{ inputs.capture-image }}
-      CAPTURE_VERSION: ${{ inputs.capture-version }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      ACTION_PATH: ${{ github.action_path }}
-    run: |
-      source "$ACTION_PATH/../common/resolve_image.sh"
-      name=detector
-      [[ "$MODE" != analyze ]] || name=capture
-      if ! docker inspect "$name" >/dev/null 2>&1; then
-        echo "::error::Expected sensor container $name was not found"
-        exit 1
-      fi
-      image_ref=$(docker inspect -f '{{.Config.Image}}' "$name")
-      image_id=$(docker inspect -f '{{.Image}}' "$name")
-      running=$(docker inspect -f '{{.State.Running}}' "$name")
-      if [[ "$running" != true ]]; then
-        docker logs "$name" || true
-        docker rm "$name" || true
-        echo "::error::Sensor exited before capture was stopped"
-        exit 1
-      fi
-      docker stop --timeout 30 "$name"
-      status=$(docker inspect -f '{{.State.ExitCode}}' "$name")
-      if [[ "$VERBOSE" == true || "$status" != 0 ]]; then
-        docker logs "$name" || true
-      fi
-      docker rm "$name"
-      if [[ "$status" != 0 && "$status" != 143 && "$status" != 130 ]]; then
-        echo "::error::Sensor exited with status $status"
-        exit 1
-      fi
-      if [[ "$MODE" == analyze ]]; then
-        if [[ "$status" != 0 ]]; then
-          echo "::error::Capture did not shut down gracefully"
+    - name: Validate mode
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        source "$ACTION_PATH/../common/resolve_image.sh"
+        validate_mode "$MODE"
+    - name: Stop sensor container
+      id: stop_sensor
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        VERBOSE: ${{ inputs.verbose }}
+        CAPTURE_IMAGE: ${{ inputs.capture-image }}
+        CAPTURE_VERSION: ${{ inputs.capture-version }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        source "$ACTION_PATH/../common/resolve_image.sh"
+        name=detector
+        [[ "$MODE" != analyze ]] || name=capture
+        if ! docker inspect "$name" >/dev/null 2>&1; then
+          echo "::error::Expected sensor container $name was not found"
           exit 1
         fi
-
-        test -s /tmp/capture.scap
-
-        sudo chown "$(id -u):$(id -g)" /tmp/capture.scap
-        chmod 644 /tmp/capture.scap
-
-        if [[ -n "$CAPTURE_IMAGE" || -n "$CAPTURE_VERSION" ]]; then
-          repository=${CAPTURE_IMAGE:-${image_ref%@*}}
-          version=${CAPTURE_VERSION:-${image_ref##*@}}
-          requested=$(resolve_image "$repository" "$version")
-          requested=$(pin_image "$requested")
-          [[ "$(docker image inspect -f '{{.Id}}' "$requested")" == "$image_id" ]] || {
-            echo '::error::Stop image differs from capture image'; exit 1;
-          }
+        image_ref=$(docker inspect -f '{{.Config.Image}}' "$name")
+        image_id=$(docker inspect -f '{{.Image}}' "$name")
+        running=$(docker inspect -f '{{.State.Running}}' "$name")
+        if [[ "$running" != true ]]; then
+          docker logs "$name" || true
+          docker rm "$name" || true
+          echo "::error::Sensor exited before capture was stopped"
+          exit 1
         fi
-        echo "image-ref=$image_ref" >> "$GITHUB_OUTPUT"
-      fi
-
-  - name: Retrieve Job Info using GitHub API
-    shell: bash
-    if: ${{ inputs.mode == 'live' }}
-    env:
-      RUN_ID: ${{ github.run_id }}
-      REPO: ${{ github.repository }}
-      GITHUB_TOKEN: ${{ github.token }}
-      VERBOSE: ${{ inputs.verbose }}
-    run: |
-      # Do not enable shell tracing when using a token.
-      echo "Retrieving details for run_id=$RUN_ID"
-      curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" \
-        -H "Accept: application/vnd.github.v3+json" \
-        https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs > jobs.json
-
-      cat jobs.json
-
-      # Parse JSON and retrieve step info with timestamps
-      echo "Job details:"
-      jq -c '.jobs[] | {job_id: .id, job_name: .name, steps: .steps[] | {name: .name, started_at: .started_at, completed_at: .completed_at, status: .status}}' jobs.json > steps.json
-
-      if [[ "$VERBOSE" == "true" ]]; then
-        cat steps.json
-      fi
-      mv steps.json /tmp/steps.json
-
-  - name: Build Live Summary
-    if: ${{ inputs.mode == 'live' }}
-    shell: bash
-    env:
-      RUN_ID: ${{ github.run_id }}
-      REPO: ${{ github.repository }}
-      VERBOSE: ${{ inputs.verbose }}
-      ACTION_PATH: ${{ github.action_path }}
-      PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-      OWNER: ${{ github.repository_owner }}
-    run: |
-      if [[ "$VERBOSE" == "true" ]]; then
-        set -x
-      fi
-
-      python3 -m pip install -r $ACTION_PATH/../common/requirements.txt
-      ls -al /tmp
-      # Detection events
-      if [[ -s /tmp/detection_events.json ]]; then
-        echo "Printing triggered rules in Job summary"
-        echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
-        echo "## Detection Events" >> /tmp/report_output.md
-        content=$(python3 $ACTION_PATH/../common/events_to_md.py /tmp/detection_events.json /tmp/steps.json)
-        echo "$content" >> /tmp/report_output.md
-        cat /tmp/report_output.md
-        cat /tmp/report_output.md >> $GITHUB_STEP_SUMMARY
-      fi
-
-  - name: Upload Capture for Analyze mode
-    if: ${{ inputs.mode == 'analyze' }}
-    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-    with:
-      name: ${{ inputs.artifact-prefix }}capture
-      path: |
-        /tmp/capture.scap
-        /tmp/capture-metadata.json
-      if-no-files-found: error
-
-  - name: Extract executables' hash
-    if: ${{ inputs.mode == 'analyze' }}
-    shell: bash
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      ACTION_PATH: ${{ github.action_path }}
-      CAPTURE_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-    run: |
-      if [[ "${VERBOSE}" == "true" ]]; then
-        set -x
-      fi
-      PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
-      PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
-      $ACTION_PATH/../common/extract_evidence.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
-      cat /tmp/proc.txt | jq '."proc.exepath"' | tr -d "\"" | while read -r file; do
-        if [ -f "$file" ]; then
-            line=$(sha256sum "$file")
-            sha=$(echo "$line" | awk '{print $1}')
-            file=$(echo "$line" | awk '{print $2}')
-            echo "{ \"sha256\": \"$sha\", \"filename\": \"$file\" }"
-        else
-            echo "Warning: File $file does not exist anymore when extracting its SHA256 hash" >&2
+        docker stop --timeout 30 "$name"
+        status=$(docker inspect -f '{{.State.ExitCode}}' "$name")
+        if [[ "$VERBOSE" == true || "$status" != 0 ]]; then
+          docker logs "$name" || true
         fi
-      done > /tmp/hashes.txt
+        docker rm "$name"
+        if [[ "$status" != 0 && "$status" != 143 && "$status" != 130 ]]; then
+          echo "::error::Sensor exited with status $status"
+          exit 1
+        fi
+        if [[ "$MODE" == analyze ]]; then
+          if [[ "$status" != 0 ]]; then
+            echo "::error::Capture did not shut down gracefully"
+            exit 1
+          fi
 
-      sort -u -o /tmp/hashes.txt /tmp/hashes.txt
+          test -s /tmp/capture.scap
 
-  - name: Upload Hashes
-    if: ${{ inputs.mode == 'analyze' }}
-    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-    with:
-      name: ${{ inputs.artifact-prefix }}hashes
-      path: /tmp/hashes.txt
+          sudo chown "$(id -u):$(id -g)" /tmp/capture.scap
+          chmod 644 /tmp/capture.scap
+
+          if [[ -n "$CAPTURE_IMAGE" || -n "$CAPTURE_VERSION" ]]; then
+            repository=${CAPTURE_IMAGE:-${image_ref%@*}}
+            version=${CAPTURE_VERSION:-${image_ref##*@}}
+            requested=$(resolve_image "$repository" "$version")
+            requested=$(pin_image "$requested")
+            [[ "$(docker image inspect -f '{{.Id}}' "$requested")" == "$image_id" ]] || {
+              echo '::error::Stop image differs from capture image'; exit 1;
+            }
+          fi
+          echo "image-ref=$image_ref" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Retrieve Job Info using GitHub API
+      shell: bash
+      if: ${{ inputs.mode == 'live' }}
+      env:
+        RUN_ID: ${{ github.run_id }}
+        REPO: ${{ github.repository }}
+        GITHUB_TOKEN: ${{ github.token }}
+        VERBOSE: ${{ inputs.verbose }}
+      run: |
+        # Do not enable shell tracing when using a token.
+        echo "Retrieving details for run_id=$RUN_ID"
+        curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" \
+          -H "Accept: application/vnd.github.v3+json" \
+          https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs > jobs.json
+
+        cat jobs.json
+
+        # Parse JSON and retrieve step info with timestamps
+        echo "Job details:"
+        jq -c '.jobs[] | {job_id: .id, job_name: .name, steps: .steps[] | {name: .name, started_at: .started_at, completed_at: .completed_at, status: .status}}' jobs.json > steps.json
+
+        if [[ "$VERBOSE" == "true" ]]; then
+          cat steps.json
+        fi
+        mv steps.json /tmp/steps.json
+
+    - name: Build Live Summary
+      if: ${{ inputs.mode == 'live' }}
+      shell: bash
+      env:
+        RUN_ID: ${{ github.run_id }}
+        REPO: ${{ github.repository }}
+        VERBOSE: ${{ inputs.verbose }}
+        ACTION_PATH: ${{ github.action_path }}
+        PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+        OWNER: ${{ github.repository_owner }}
+      run: |
+        if [[ "$VERBOSE" == "true" ]]; then
+          set -x
+        fi
+
+        python3 -m pip install -r $ACTION_PATH/../common/requirements.txt
+        ls -al /tmp
+        # Detection events
+        if [[ -s /tmp/detection_events.json ]]; then
+          echo "Printing triggered rules in Job summary"
+          echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
+          echo "## Detection Events" >> /tmp/report_output.md
+          content=$(python3 $ACTION_PATH/../common/events_to_md.py /tmp/detection_events.json /tmp/steps.json)
+          echo "$content" >> /tmp/report_output.md
+          cat /tmp/report_output.md
+          cat /tmp/report_output.md >> $GITHUB_STEP_SUMMARY
+        fi
+
+    - name: Upload Capture for Analyze mode
+      if: ${{ inputs.mode == 'analyze' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ inputs.artifact-prefix }}capture
+        path: |
+          /tmp/capture.scap
+          /tmp/capture-metadata.json
+        if-no-files-found: error
+
+    - name: Extract executables' hash
+      if: ${{ inputs.mode == 'analyze' }}
+      shell: bash
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        ACTION_PATH: ${{ github.action_path }}
+        CAPTURE_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+      run: |
+        if [[ "${VERBOSE}" == "true" ]]; then
+          set -x
+        fi
+        PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
+        PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
+        $ACTION_PATH/../common/extract_evidence.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
+        cat /tmp/proc.txt | jq '."proc.exepath"' | tr -d "\"" | while read -r file; do
+          if [ -f "$file" ]; then
+              line=$(sha256sum "$file")
+              sha=$(echo "$line" | awk '{print $1}')
+              file=$(echo "$line" | awk '{print $2}')
+              echo "{ \"sha256\": \"$sha\", \"filename\": \"$file\" }"
+          else
+              echo "Warning: File $file does not exist anymore when extracting its SHA256 hash" >&2
+          fi
+        done > /tmp/hashes.txt
+
+        sort -u -o /tmp/hashes.txt /tmp/hashes.txt
+
+    - name: Upload Hashes
+      if: ${{ inputs.mode == 'analyze' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-prefix }}hashes
+        path: /tmp/hashes.txt

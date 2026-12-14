@@ -3,6 +3,14 @@ name: Test Analyze Mode
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      custom-config:
+        type: boolean
+        default: false
+      quiet-report:
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -18,12 +26,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Start Monitoring
         id: sensor
         uses: ./start
         with:
           mode: analyze
+          config-file: ${{ inputs.custom-config && 'test/config-files/syscall_ignore_test.config' ||
+            'src/syscall_ignore.config' }}
           verbose: true
 
       - name: Overwrite Source Code
@@ -57,10 +69,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Analyze
         uses: ./analyze
         with:
-          verbose: true
-          extract-written-files: true
-          extract-hashes: true
+          verbose: ${{ !inputs.quiet-report }}
+          cicd-rules: ${{ !inputs.custom-config }}
+          custom-rule-file: ${{ inputs.custom-config && 'rules/cicd_rules.yaml' || '' }}
+          filters-config: ${{ inputs.custom-config && 'test/config-files/filters_test.config' ||
+            'src/filters.config' }}
+          extract-written-files: ${{ !inputs.custom-config }}
+          extract-hashes: ${{ !inputs.custom-config }}

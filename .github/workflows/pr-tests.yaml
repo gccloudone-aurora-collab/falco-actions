@@ -58,8 +58,8 @@ jobs:
     name: Live reputation checks
     if: >-
       (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.user.type == 'User') ||
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.type == 'User') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -171,6 +171,8 @@ jobs:
           extract-hashes: true
           extract-written-files: true
       - name: Debug process evidence
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
         run: |
           echo "=== Process evidence ==="
           head -50 /tmp/proc.txt
@@ -184,7 +186,7 @@ jobs:
             --network none \
             -v /tmp/capture.scap:/tmp/capture.scap:ro \
             --entrypoint strato \
-            "${{ steps.image.outputs.ref }}" \
+            "$IMAGE_REF" \
             -n \
             -r /tmp/capture.scap \
             -Y 'proc.name == "touch"' \

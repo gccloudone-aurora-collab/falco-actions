@@ -4,7 +4,9 @@ const { spawnSync } = require('node:child_process');
 
 function docker(...args) {
   const result = spawnSync('docker', args, {
-    encoding: 'utf8', stdio: 'pipe', timeout: args[0] === 'exec' ? 5000 : 30000
+    encoding: 'utf8',
+    stdio: 'pipe',
+    timeout: args[0] === 'exec' ? 5000 : 30000,
   });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('docker ' + args[0] + ' failed. ' + result.stderr);
@@ -13,10 +15,22 @@ function docker(...args) {
 }
 
 function checkPolicy(status, name) {
-  const policy = status.policies?.find(p => p.domain === 'static' && p.name === name);
-  if (!policy || policy.error || policy.state !== 'TP_STATE_ENABLED' || policy.mode !== 'TP_MODE_ENFORCE') {
-    throw new Error('Policy ' + name + ' is not enforcing (' +
-      (policy?.state || 'absent') + ', ' + (policy?.mode || 'unknown') + ').');
+  const policy = status.policies?.find((p) => p.domain === 'static' && p.name === name);
+  if (
+    !policy ||
+    policy.error ||
+    policy.state !== 'TP_STATE_ENABLED' ||
+    policy.mode !== 'TP_MODE_ENFORCE'
+  ) {
+    throw new Error(
+      'Policy ' +
+        name +
+        ' is not enforcing (' +
+        (policy?.state || 'absent') +
+        ', ' +
+        (policy?.mode || 'unknown') +
+        ').',
+    );
   }
   // The v1.8 API uses protobuf JSON. Zero-valued counters are omitted.
   const counters = policy.stats?.action_counters;
@@ -40,7 +54,11 @@ function removeAgent(id) {
 
 function fail(error) {
   // Docker diagnostics can include multiple lines and input from the policy file.
-  const message = error.message.slice(-2500).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  const message = error.message
+    .slice(-2500)
+    .replaceAll('%', '%25')
+    .replaceAll('\r', '%0D')
+    .replaceAll('\n', '%0A');
   console.error('::error::' + message);
   process.exitCode = 1;
 }

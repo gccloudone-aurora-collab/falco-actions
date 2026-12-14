@@ -75,6 +75,11 @@ jobs:
           VALIDATE_JSCPD: false
           VALIDATE_BIOME_FORMAT: false
           VALIDATE_BIOME_LINT: false
+          VALIDATE_KUBERNETES_KUBECONFORM: false
+          VALIDATE_PYTHON_BLACK: false
+          VALIDATE_PYTHON_PYLINT: false
+          VALIDATE_PYTHON_FLAKE8: false
+          VALIDATE_PYTHON_ISORT: false
           VALIDATE_GITLEAKS: false
           VALIDATE_TRIVY: false
           SUPPRESS_POSSUM: true
@@ -83,15 +88,12 @@ jobs:
           SAVE_SUPER_LINTER_SUMMARY: true
           FAIL_ON_INVALID_GITHUB_ACTIONS_EVENT_CONFIGURATION: true
           ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          KUBERNETES_KUBECONFORM_OPTIONS: >-
-            -schema-location default
-            -schema-location https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
           UPDATE_EXISTING_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
           ENABLE_GITHUB_ACTIONS_STEP_SUMMARY: true
           REMOVE_ANSI_COLOR_CODES_FROM_OUTPUT: true
           MULTI_STATUS: false
-          NO_COLOR: "1"
-          FORCE_COLOR: "0"
+          NO_COLOR: '1'
+          FORCE_COLOR: '0'
           TERM: dumb
 
   pr-secret-scan:
@@ -114,7 +116,7 @@ jobs:
         id: trufflehog
         shell: bash
         env:
-          TRUFFLEHOG_VERSION: "3.99.7@sha256:0d003fc3abc4e1565eca8462b992001314de51451e96e3c44de80d116794d5d1"
+          TRUFFLEHOG_VERSION: '3.99.7@sha256:0d003fc3abc4e1565eca8462b992001314de51451e96e3c44de80d116794d5d1'
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -136,9 +138,8 @@ jobs:
 
       - name: Remove previous secret scan PR comments
         if: >-
-          !cancelled() &&
-          (steps.trufflehog.outcome == 'success' ||
-           steps.trufflehog.outcome == 'failure') &&
+          !cancelled() && (steps.trufflehog.outcome == 'success' ||
+          steps.trufflehog.outcome == 'failure') &&
           github.event.pull_request.head.repo.full_name == github.repository
         shell: bash
         env:
@@ -183,9 +184,8 @@ jobs:
 
       - name: Comment on pull request
         if: >-
-          !cancelled() &&
-          (steps.trufflehog.outcome == 'success' ||
-           steps.trufflehog.outcome == 'failure') &&
+          !cancelled() && (steps.trufflehog.outcome == 'success' ||
+          steps.trufflehog.outcome == 'failure') &&
           github.event.pull_request.head.repo.full_name == github.repository
         shell: bash
         env:

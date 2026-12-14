@@ -35,12 +35,24 @@ pin_image() {
 }
 
 validate_mode() {
-  case "$1" in live|analyze) ;; *) echo '::error::mode must be live or analyze' >&2; return 1;; esac
+  case "$1" in
+    live | analyze) ;;
+    *)
+      echo '::error::mode must be live or analyze' >&2
+      return 1
+      ;;
+  esac
 }
 
 # Strato and dumpcalls use Wireshark diagnostic levels, sent to stderr.
 validate_capture_log_level() {
-  case "$1" in noisy|debug|info|message|warning|critical|error) ;; *) echo '::error::Invalid capture log level' >&2; return 1;; esac
+  case "$1" in
+    noisy | debug | info | message | warning | critical | error) ;;
+    *)
+      echo '::error::Invalid capture log level' >&2
+      return 1
+      ;;
+  esac
 }
 
 resolve_capture_image() {
@@ -61,5 +73,11 @@ resolve_capture_image() {
 }
 
 validate_detector_level() {
-  case "$1" in emergency|alert|critical|error|warning|notice|info|debug) ;; *) echo '::error::Invalid detector log level or priority' >&2; return 1;; esac
+  case "$1" in
+    emergency | alert | critical | error | warning | notice | info | debug) ;;
+    *)
+      echo '::error::Invalid detector log level or priority' >&2
+      return 1
+      ;;
+  esac
 }

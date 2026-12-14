@@ -20,8 +20,18 @@ SOURCES = {
     "hashes": ("sha256", "files"),
 }
 LOCAL_SUFFIXES = {
-    "arpa", "corp", "example", "home", "internal", "invalid", "lan", "local",
-    "localdomain", "localhost", "onion", "test",
+    "arpa",
+    "corp",
+    "example",
+    "home",
+    "internal",
+    "invalid",
+    "lan",
+    "local",
+    "localdomain",
+    "localhost",
+    "onion",
+    "test",
 }
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
@@ -49,8 +59,13 @@ def normalize(mode, value):
 
     name = value.removesuffix(".")
     labels = name.split(".")
-    if (len(name) > 253 or len(labels) < 2 or labels[-1] in LOCAL_SUFFIXES
-            or labels[-1].isdigit() or not all(LABEL.fullmatch(s) for s in labels)):
+    if (
+        len(name) > 253
+        or len(labels) < 2
+        or labels[-1] in LOCAL_SUFFIXES
+        or labels[-1].isdigit()
+        or not all(LABEL.fullmatch(s) for s in labels)
+    ):
         return None
     return name
 
@@ -73,7 +88,7 @@ def classify(payload):
     if not isinstance(stats, dict):
         return result("Unknown", score)
     malicious, suspicious = stats.get("malicious"), stats.get("suspicious")
-    if any(type(n) is not int or n < 0 for n in (malicious, suspicious)):
+    if type(malicious) is not int or type(suspicious) is not int or min(malicious, suspicious) < 0:
         return result("Unknown", score)
     if max(malicious, suspicious) >= 3:
         verdict = "Suspicious"
@@ -121,8 +136,9 @@ class ReputationClient:
 
         report = result("Unknown")
         try:
-            request = Request(f"https://www.virustotal.com/api/v3/{path}",
-                              headers={"x-apikey": self.key})
+            request = Request(
+                f"https://www.virustotal.com/api/v3/{path}", headers={"x-apikey": self.key}
+            )
             with self.opener.open(request, timeout=min(5, remaining)) as response:
                 report = classify(json.load(response))
         except HTTPError as exc:
@@ -147,7 +163,7 @@ def enrich(client, sources, directory):
             writer = stack.enter_context((directory / path.name).open("x", encoding="utf-8"))
             streams.append((mode, reader, writer))
         for lines in zip_longest(*(reader for _, reader, _ in streams)):
-            for (mode, _, writer), line in zip(streams, lines):
+            for (mode, _, writer), line in zip(streams, lines, strict=True):
                 if not line or not line.strip():
                     continue
                 row = json.loads(line)

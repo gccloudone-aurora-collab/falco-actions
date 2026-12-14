@@ -1,3 +1,4 @@
+---
 # Modified by GC Cloud One for Ghost-Based Sensors.
 name: 'Ghost-Based Sensors - Analyze'
 description: 'Replay captured workflow activity against Falco rules and generate a security report'
@@ -33,7 +34,6 @@ inputs:
     default: 'true'
   custom-rule-file:
     description: 'Custom rule file'
-    type: string
     default: ''
     required: false
   detector-version:
@@ -43,42 +43,34 @@ inputs:
     default: '0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e'
   extract-connections:
     description: 'Extract connections'
-    type: boolean
-    default: true
+    default: 'true'
     required: false
   extract-written-files:
     description: 'Extract written files'
-    type: boolean
-    default: false
+    default: 'false'
     required: false
   extract-processes:
     description: 'Extract processes'
-    type: boolean
-    default: true
+    default: 'true'
     required: false
   extract-dns:
     description: 'Extract DNS'
-    type: boolean
-    default: true
+    default: 'true'
     required: false
   extract-containers:
     description: 'Extract containers'
-    type: boolean
-    default: true
+    default: 'true'
     required: false
   extract-chisels:
     description: 'Removed: Lua chisel extraction is unsupported; must remain false'
-    type: boolean
-    default: false
+    default: 'false'
     required: false
   extract-hashes:
     description: 'Extract hashes'
-    type: boolean
-    default: false
+    default: 'false'
     required: false
   filters-config:
     description: 'Filter configuration file'
-    type: string
     default: 'src/filters.config'
     required: false
   reputation-api-key:
@@ -88,425 +80,419 @@ inputs:
     description: 'Include DNS names in external reputation checks. Enable only for non-sensitive names.'
     default: 'false'
   openai-model:
-    description: "Open AI model to use for summary"
-    type: string
-    default: "gpt-3.5-turbo"
+    description: 'Open AI model to use for summary'
+    default: 'gpt-3.5-turbo'
     required: false
   openai-user-prompt:
-    description: "Message to send to OpenAI"
-    type: string
+    description: 'Message to send to OpenAI'
     default: ''
     required: false
   verbose:
     description: 'Enable verbose logs'
-    type: boolean
     required: false
-    default: false
+    default: 'false'
 runs:
   using: 'composite'
   steps:
-  - name: Validate extraction options
-    shell: bash
-    env:
-      EXTRACT_CHISELS: ${{ inputs.extract-chisels }}
-    run: |
-      if [[ "$EXTRACT_CHISELS" == true ]]; then
-        echo '::error::extract-chisels is unsupported by the capture backend. Remove this input or set it to false.'
-        exit 1
-      fi
-
-  - name: Download capture
-    uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-    with:
-      name: ${{ inputs.artifact-prefix }}capture
-      path: /tmp
-
-  - name: Download hashes
-    if: ${{ inputs.extract-hashes == 'true' }}
-    uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-    with:
-      name: ${{ inputs.artifact-prefix }}hashes
-      path: /tmp
-  
-  - name: Resolve capture replay image
-    id: replay_image
-    shell: bash
-    env:
-      CAPTURE_IMAGE: ${{ inputs.capture-image }}
-      CAPTURE_VERSION: ${{ inputs.capture-version }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      REQUESTED_REF: ${{ inputs.capture-image-ref }}
-      ACTION_PATH: ${{ github.action_path }}
-    run: |
-      source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_capture_log_level "$CAPTURE_LOG_LEVEL"
-      if [[ -z "$REQUESTED_REF" && -f /tmp/capture-metadata.json ]]; then
-        REQUESTED_REF=$(jq -r '.capture_image_ref // empty' /tmp/capture-metadata.json)
-      fi
-      ref=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
-      printf 'image-ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
-      if [[ -f /tmp/capture-metadata.json ]]; then
-        recorded=$(jq -r '.capture_image_ref // empty' /tmp/capture-metadata.json)
-        if [[ "$recorded" != "$ref" ]]; then
-          echo '::warning::Replay image differs from recorded capture image; verify compatibility or pass capture-image-ref from start'
-        fi
-      fi
-  - name: Replay detection rules
-    shell: bash
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      CUSTOM_RULE_FILE: ${{ inputs.custom-rule-file }}
-      DETECTOR_VERSION: ${{ inputs.detector-version }}
-      DETECTOR_IMAGE: ${{ inputs.detector-image }}
-      DETECTOR_LOG_LEVEL: ${{ inputs.detector-log-level }}
-      DETECTOR_PRIORITY: ${{ inputs.detector-priority }}
-      ACTION_PATH: ${{ github.action_path }}
-      FILTERS_CONFIG: ${{ inputs.filters-config }}
-      DEFAULT_CI_CD_RULES: ${{ inputs.cicd-rules }}
-    id: replay_detector
-    run: |
-      if [ "$VERBOSE" = "true" ]; then
-        set -x
-        stat /tmp/capture.scap
-      fi
-
-      source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_detector_level "$DETECTOR_LOG_LEVEL"
-      validate_detector_level "$DETECTOR_PRIORITY"
-      if [[ "$FILTERS_CONFIG" == src/filters.config ]]; then
-        FILTERS_CONFIG="$ACTION_PATH/$FILTERS_CONFIG"
-      fi
-      [[ -f "$FILTERS_CONFIG" && "$FILTERS_CONFIG" != *$'\n'* ]] || { echo '::error::Filters config not found or invalid'; exit 1; }
-      printf 'config_file=%s\n' "$FILTERS_CONFIG" >> "$GITHUB_OUTPUT"
-      mounts=()
-      if [[ -n "$CUSTOM_RULE_FILE" ]]; then
-        [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom detection rule file not found'; exit 1; }
-        mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
-      fi
-      if [[ "$DEFAULT_CI_CD_RULES" == true ]]; then
-        mounts+=(-v "$ACTION_PATH/../rules/cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")
-      fi
-      FULL_IMAGE=$(resolve_image "$DETECTOR_IMAGE" "$DETECTOR_VERSION")
-      FULL_IMAGE=$(pin_image "$FULL_IMAGE")
-      sudo rm -f /tmp/detection_events.json /tmp/report_output.md
-
-      docker run --rm --name detector \
-        -v /tmp:/tmp \
-        "${mounts[@]}" \
-        --entrypoint falco "$FULL_IMAGE" \
-        -o "log_level=$DETECTOR_LOG_LEVEL" -o "priority=$DETECTOR_PRIORITY" \
-        -o "json_output=true" -o "file_output.enabled=true" -o "file_output.keep_alive=false" \
-        -o "file_output.filename=/tmp/detection_events.json" -o "engine.kind=replay" \
-        -o "engine.replay.capture_file=/tmp/capture.scap"
-
-  - name: Extract outbound connections
-    if: ${{ inputs.extract-connections == 'true' }}
-    shell: bash
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
-    run: |
-      if [ "$VERBOSE" = "true" ]; then
-        set -x
-      fi
-      # Strato exposes socket addresses through its typed IPv4 and IPv6 fields.
-      OUTBOUND_FILTER='evt.type in {"connect", "sendto", "sendmsg", "sendmmsg"} and (fd.sip.v4 or fd.sip.v6) and not (fd.sip.v4 in {0.0.0.0, 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16})'
-      CUSTOM_FILTERS=$(jq -r '.outbound_connections // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
-      if [ "${{ inputs.verbose }}" = "true" ]; then
-        echo "Custom filters: $CUSTOM_FILTERS"
-      fi
-      OUTBOUND_OUTPUT="%fd.sip.v4,%fd.sip.v6,%fd.sport,%proc.name,%proc.exepath,%user.name"
-      outbound_evidence=$(mktemp /tmp/outbound-evidence.XXXXXX)
-      trap 'rm -f "$outbound_evidence"' EXIT
-      "${{github.action_path}}/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "$outbound_evidence"
-      # Keep the fd.sip key consumed by the report and reputation checks.
-      jq -c '{"fd.sip": (."fd.sip.v4" // ."fd.sip.v6")} + del(."fd.sip.v4", ."fd.sip.v6")' \
-        "$outbound_evidence" > /tmp/outbound.txt
-
-  - name: Extract written files
-    if: ${{ inputs.extract-written-files == 'true' }}
-    shell: bash
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
-    run: |
-      if [ "$VERBOSE" = "true" ]; then
-        set -x
-      fi
-      FILE_WRITTEN_FILTER='evt.type in {"open", "openat", "openat2"} and evt.is_open_write == 1 and fd.typechar == "f" and fd.num >= 0'
-      CUSTOM_FILTERS=$(jq -r '.written_files // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
-      if [ "${{ inputs.verbose }}" = "true" ]; then
-        echo "Custom filters: $CUSTOM_FILTERS"
-      fi
-      FILE_WRITTEN_OUTPUT="%fd.name,%proc.name,%proc.exepath,%proc.aexepath.1,%user.name"
-      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$FILE_WRITTEN_FILTER $CUSTOM_FILTERS" "$FILE_WRITTEN_OUTPUT" "/tmp/files_written.txt"
-
-  - name: Extract processes information
-    if: ${{ inputs.extract-processes == 'true' }}
-    shell: bash
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
-    run: |
-      if [ "$VERBOSE" = "true" ]; then
-        set -x
-      fi
-      PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
-      CUSTOM_FILTERS=$(jq -r '.processes // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
-      if [ "${{ inputs.verbose }}" = "true" ]; then
-        echo "Custom filters: $CUSTOM_FILTERS"
-      fi
-      PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
-      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$PROC_FILTER $CUSTOM_FILTERS" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
-
-  - name: Extract DNS domains
-    if: ${{ inputs.extract-dns == 'true' }}
-    shell: bash
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
-    run: |
-      if [ "$VERBOSE" = "true" ]; then
-        set -x
-      fi
-      DNS_FILTER='evt.type in {"recvmsg", "read", "recv", "recvfrom"} and fd.rport == 53 and fd.l4proto == "udp"'
-      DNS_OUTPUT="%evt.buffer"
-      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$DNS_FILTER" "$DNS_OUTPUT" "/tmp/buffers.txt"
-      : > /tmp/dns_extract_json.txt
-      if [[ ! -s /tmp/buffers.txt ]]; then
-        echo "Warning: No contacted DNS domains found"
-        exit 0
-      fi
-      python3 "${{ github.action_path }}/../common/dns_domains.py" < /tmp/buffers.txt > /tmp/dns_extract_json.txt
-  
-  # Executable hashes are generated on the capture runner by stop.
-  # Do not overwrite the downloaded hashes with files from this runner.
-  - name: Extract docker container images
-    if: ${{ inputs.extract-containers == 'true' }}
-    shell: bash
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
-    run: |
-      if [ "$VERBOSE" = "true" ]; then
-        set -x
-      fi
-      CONTAINER_FILTER='container.id and container.id != "host"'
-      CONTAINER_OUTPUT="%container.name,%container.image.repository"
-      ${{github.action_path}}/../common/extract_evidence.sh filter "/tmp/capture.scap" "$CONTAINER_FILTER" "$CONTAINER_OUTPUT" "/tmp/containers.txt"
-      if [[ -s /tmp/containers.txt ]]; then
-        sort -u -o /tmp/containers.txt /tmp/containers.txt
-        echo "Sorted /tmp/containers.txt"
-      else
-        echo "File /tmp/containers.txt is empty. Impossible to sort it."
-      fi
-      
-  - name: Retrieve Job Info using GitHub API
-    shell: bash
-    env:
-      RUN_ID: ${{ github.run_id }}
-      REPO: ${{ github.repository }}
-      GITHUB_TOKEN: ${{ github.token }}
-      VERBOSE: ${{ inputs.verbose }}
-    run: |
-      # Do not trace requests containing credentials.
-      echo "Retrieving details for run_id=$RUN_ID"
-      curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" \
-        -H "Accept: application/vnd.github.v3+json" \
-        https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs > jobs.json
-      
-      # Parse JSON and retrieve step info with timestamps
-      echo "Job details:"
-      jq -c '.jobs[] | {job_id: .id, job_name: .name, steps: .steps[] | {name: .name, started_at: .started_at, completed_at: .completed_at, status: .status}}' jobs.json > steps.json
-
-      if [[ "${{ inputs.verbose }}" == "true" ]]; then
-        cat steps.json
-      fi
-      mv steps.json /tmp/steps.json
-      
-  - name: Run reputation checks
-    id: reputation
-    if: ${{ inputs.reputation-api-key != '' || env.VT_API_KEY != '' }}
-    shell: bash
-    env:
-      REPUTATION_API_KEY: ${{ inputs.reputation-api-key || env.VT_API_KEY }}
-      ACTION_PATH: ${{ github.action_path }}
-      LOOKUP_IPS: ${{ inputs.extract-connections }}
-      LOOKUP_DNS: ${{ inputs.extract-dns == 'true' && inputs.reputation-dns == 'true' }}
-      LOOKUP_HASHES: ${{ inputs.extract-hashes }}
-    run: |
-      directory=$(mktemp -d /tmp/gbs-reputation.XXXXXXXX)
-      args=()
-      if [[ "$LOOKUP_IPS" == true ]]; then args+=(--ips /tmp/outbound.txt); fi
-      if [[ "$LOOKUP_DNS" == true ]]; then args+=(--domains /tmp/dns_extract_json.txt); fi
-      if [[ "$LOOKUP_HASHES" == true ]]; then args+=(--hashes /tmp/hashes.txt); fi
-      if python3 -I "$ACTION_PATH/src/integrations/reputation.py" --output-dir "$directory" "${args[@]}"; then
-        echo "directory=$directory" >> "$GITHUB_OUTPUT"
-      else
-        rm -rf -- "$directory"
-        echo '::warning::Reputation checks failed. Reporting original evidence.'
-      fi
-
-  - name: Build summary
-    shell: bash
-    env:
-      RUN_ID: ${{ github.run_id }}
-      REPO: ${{ github.repository }}
-      VERBOSE: ${{ inputs.verbose }}
-      GITHUB_TOKEN: ${{ github.token }}
-      REPUTATION_DIRECTORY: ${{ steps.reputation.outputs.directory }}
-      ACTION_PATH: ${{ github.action_path }}
-      EXTRACT_IPS: ${{ inputs.extract-connections }}
-      EXTRACT_DNS: ${{ inputs.extract-dns }}
-      EXTRACT_HASHES: ${{ inputs.extract-hashes }}
-      OPENAI_MODEL: ${{ inputs.openai-model }}
-      OPENAI_USER_PROMPT: ${{ inputs.openai-user-prompt }}
-    run: |
-      # This step may use external API credentials; never enable shell tracing.
-      python3 -m pip install -r ${{github.action_path}}/../common/requirements.txt
-      echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
-      # Detection events
-      if [[ -s /tmp/detection_events.json ]]; then
-        echo "Printing triggered rules in Job summary"
-        echo "## Detection Events" >> /tmp/report_output.md
-        content=$(python3 ${{github.action_path}}/../common/events_to_md.py /tmp/detection_events.json /tmp/steps.json)
-        echo "$content" >> /tmp/report_output.md
-      
-        if ${{ github.event_name == 'pull_request' }}; then
-          echo "Creating PR comment with triggered signatures"
-
-          jq -s \
-            --arg url "https://github.com/$REPO/actions/runs/$RUN_ID" \
-            '{
-              body: (
-                "## Ghost-Based Sensors report\n\n" +
-                "**Total events:** " + (length | tostring) + "\n\n" +
-                "| Rule | Events |\n|---|---:|\n" +
-                (
-                  group_by(.rule)
-                  | map({rule: .[0].rule, count: length})
-                  | sort_by(-.count)
-                  | .[:20]
-                  | map("| \(.rule) | \(.count) |")
-                  | join("\n")
-                ) +
-                "\n\n[View full analysis report](\($url))"
-              )
-            }' /tmp/detection_events.json |
-          curl --fail-with-body --silent --show-error \
-            -X POST \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary @- \
-            "https://api.github.com/repos/$REPO/issues/${{ github.event.pull_request.number }}/comments" ||
-          echo "::warning::Unable to post security report PR comment"
+    - name: Validate extraction options
+      shell: bash
+      env:
+        EXTRACT_CHISELS: ${{ inputs.extract-chisels }}
+      run: |
+        if [[ "$EXTRACT_CHISELS" == true ]]; then
+          echo '::error::extract-chisels is unsupported by the capture backend. Remove this input or set it to false.'
+          exit 1
         fi
 
+    - name: Download capture
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.artifact-prefix }}capture
+        path: /tmp
 
+    - name: Download hashes
+      if: ${{ inputs.extract-hashes == 'true' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.artifact-prefix }}hashes
+        path: /tmp
 
-
-      fi
-
-      # Processes
-      if [[ -s /tmp/proc.txt ]]; then
-        echo "## Processes" >> /tmp/report_output.md
-        python3 ${{github.action_path}}/src/json_to_md.py /tmp/proc.txt >> /tmp/report_output.md
-      fi
-
-      # Written files
-      if [[ -s /tmp/files_written.txt ]]; then
-        echo "## Written Files" >> /tmp/report_output.md
-        python3 ${{github.action_path}}/src/json_to_md.py /tmp/files_written.txt >> /tmp/report_output.md
-      fi
-
-      # Prefer this run's enriched copies, keeping the raw evidence intact.
-      report_evidence() {
-        local enabled=$1 title=$2 name=$3 file="/tmp/$3"
-        if [[ "$enabled" != true || ! -s "$file" ]]; then return 0; fi
-        if [[ -n "$REPUTATION_DIRECTORY" && -s "$REPUTATION_DIRECTORY/$name" ]]; then
-          file="$REPUTATION_DIRECTORY/$name"
+    - name: Resolve capture replay image
+      id: replay_image
+      shell: bash
+      env:
+        CAPTURE_IMAGE: ${{ inputs.capture-image }}
+        CAPTURE_VERSION: ${{ inputs.capture-version }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        REQUESTED_REF: ${{ inputs.capture-image-ref }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        source "$ACTION_PATH/../common/resolve_image.sh"
+        validate_capture_log_level "$CAPTURE_LOG_LEVEL"
+        if [[ -z "$REQUESTED_REF" && -f /tmp/capture-metadata.json ]]; then
+          REQUESTED_REF=$(jq -r '.capture_image_ref // empty' /tmp/capture-metadata.json)
         fi
-        echo "## $title" >> /tmp/report_output.md
-        python3 "$ACTION_PATH/src/json_to_md.py" "$file" >> /tmp/report_output.md
-        echo "" >> /tmp/report_output.md
-      }
-      report_evidence "$EXTRACT_IPS" "Contacted IPs" outbound.txt
-      report_evidence "$EXTRACT_DNS" "Contacted DNS Domains" dns_extract_json.txt
+        ref=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
+        printf 'image-ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+        if [[ -f /tmp/capture-metadata.json ]]; then
+          recorded=$(jq -r '.capture_image_ref // empty' /tmp/capture-metadata.json)
+          if [[ "$recorded" != "$ref" ]]; then
+            echo '::warning::Replay image differs from recorded capture image; verify compatibility or pass capture-image-ref from start'
+          fi
+        fi
+    - name: Replay detection rules
+      shell: bash
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        CUSTOM_RULE_FILE: ${{ inputs.custom-rule-file }}
+        DETECTOR_VERSION: ${{ inputs.detector-version }}
+        DETECTOR_IMAGE: ${{ inputs.detector-image }}
+        DETECTOR_LOG_LEVEL: ${{ inputs.detector-log-level }}
+        DETECTOR_PRIORITY: ${{ inputs.detector-priority }}
+        ACTION_PATH: ${{ github.action_path }}
+        FILTERS_CONFIG: ${{ inputs.filters-config }}
+        DEFAULT_CI_CD_RULES: ${{ inputs.cicd-rules }}
+      id: replay_detector
+      run: |
+        if [ "$VERBOSE" = "true" ]; then
+          set -x
+          stat /tmp/capture.scap
+        fi
 
-      # Containers
-      if [[ -s /tmp/containers.txt ]]; then
-        echo "## Containers" >> /tmp/report_output.md
-        python3 ${{github.action_path}}/src/json_to_md.py /tmp/containers.txt >> /tmp/report_output.md
-      fi
+        source "$ACTION_PATH/../common/resolve_image.sh"
+        validate_detector_level "$DETECTOR_LOG_LEVEL"
+        validate_detector_level "$DETECTOR_PRIORITY"
+        if [[ "$FILTERS_CONFIG" == src/filters.config ]]; then
+          FILTERS_CONFIG="$ACTION_PATH/$FILTERS_CONFIG"
+        fi
+        [[ -f "$FILTERS_CONFIG" && "$FILTERS_CONFIG" != *$'\n'* ]] || { echo '::error::Filters config not found or invalid'; exit 1; }
+        printf 'config_file=%s\n' "$FILTERS_CONFIG" >> "$GITHUB_OUTPUT"
+        mounts=()
+        if [[ -n "$CUSTOM_RULE_FILE" ]]; then
+          [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom detection rule file not found'; exit 1; }
+          mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
+        fi
+        if [[ "$DEFAULT_CI_CD_RULES" == true ]]; then
+          mounts+=(-v "$ACTION_PATH/../rules/cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")
+        fi
+        FULL_IMAGE=$(resolve_image "$DETECTOR_IMAGE" "$DETECTOR_VERSION")
+        FULL_IMAGE=$(pin_image "$FULL_IMAGE")
+        sudo rm -f /tmp/detection_events.json /tmp/report_output.md
 
-      report_evidence "$EXTRACT_HASHES" "Executable Hashes" hashes.txt
-      if [[ "$REPUTATION_DIRECTORY" == /tmp/gbs-reputation.???????? ]]; then
-        rm -rf -- "$REPUTATION_DIRECTORY"
-      fi
+        docker run --rm --name detector \
+          -v /tmp:/tmp \
+          "${mounts[@]}" \
+          --entrypoint falco "$FULL_IMAGE" \
+          -o "log_level=$DETECTOR_LOG_LEVEL" -o "priority=$DETECTOR_PRIORITY" \
+          -o "json_output=true" -o "file_output.enabled=true" -o "file_output.keep_alive=false" \
+          -o "file_output.filename=/tmp/detection_events.json" -o "engine.kind=replay" \
+          -o "engine.replay.capture_file=/tmp/capture.scap"
 
-      # If OpenAI API key is set, create a brief summary using OpenAI
-      if ${{ env.OPENAI_API_KEY != '' }}; then
-        echo "Creating Report Summary using OpenAI"
-        echo "# Report Summary" >> /tmp/report_openai.md
-        echo "Installing python dependencies"
-        python3 -m pip install -r ${{github.action_path}}/src/integrations/openai/requirements.txt
-        echo "Calling OpenAI APIs for summary"
-        if [[ -z "$OPENAI_USER_PROMPT" ]]; then
-          python3 "${{github.action_path}}/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" >> /tmp/report_openai.md
+    - name: Extract outbound connections
+      if: ${{ inputs.extract-connections == 'true' }}
+      shell: bash
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
+      run: |
+        if [ "$VERBOSE" = "true" ]; then
+          set -x
+        fi
+        # Strato exposes socket addresses through its typed IPv4 and IPv6 fields.
+        OUTBOUND_FILTER='evt.type in {"connect", "sendto", "sendmsg", "sendmmsg"} and (fd.sip.v4 or fd.sip.v6) and not (fd.sip.v4 in {0.0.0.0, 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16})'
+        CUSTOM_FILTERS=$(jq -r '.outbound_connections // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+        if [ "$VERBOSE" = "true" ]; then
+          echo "Custom filters: $CUSTOM_FILTERS"
+        fi
+        OUTBOUND_OUTPUT="%fd.sip.v4,%fd.sip.v6,%fd.sport,%proc.name,%proc.exepath,%user.name"
+        outbound_evidence=$(mktemp /tmp/outbound-evidence.XXXXXX)
+        trap 'rm -f "$outbound_evidence"' EXIT
+        "$GITHUB_ACTION_PATH/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "$outbound_evidence"
+        # Keep the fd.sip key consumed by the report and reputation checks.
+        jq -c '{"fd.sip": (."fd.sip.v4" // ."fd.sip.v6")} + del(."fd.sip.v4", ."fd.sip.v6")' \
+          "$outbound_evidence" > /tmp/outbound.txt
+
+    - name: Extract written files
+      if: ${{ inputs.extract-written-files == 'true' }}
+      shell: bash
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
+      run: |
+        if [ "$VERBOSE" = "true" ]; then
+          set -x
+        fi
+        FILE_WRITTEN_FILTER='evt.type in {"open", "openat", "openat2"} and evt.is_open_write == 1 and fd.typechar == "f" and fd.num >= 0'
+        CUSTOM_FILTERS=$(jq -r '.written_files // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+        if [ "$VERBOSE" = "true" ]; then
+          echo "Custom filters: $CUSTOM_FILTERS"
+        fi
+        FILE_WRITTEN_OUTPUT="%fd.name,%proc.name,%proc.exepath,%proc.aexepath.1,%user.name"
+        "$GITHUB_ACTION_PATH/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$FILE_WRITTEN_FILTER $CUSTOM_FILTERS" "$FILE_WRITTEN_OUTPUT" "/tmp/files_written.txt"
+
+    - name: Extract processes information
+      if: ${{ inputs.extract-processes == 'true' }}
+      shell: bash
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
+      run: |
+        if [ "$VERBOSE" = "true" ]; then
+          set -x
+        fi
+        PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
+        CUSTOM_FILTERS=$(jq -r '.processes // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+        if [ "$VERBOSE" = "true" ]; then
+          echo "Custom filters: $CUSTOM_FILTERS"
+        fi
+        PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
+        "$GITHUB_ACTION_PATH/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$PROC_FILTER $CUSTOM_FILTERS" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
+
+    - name: Extract DNS domains
+      if: ${{ inputs.extract-dns == 'true' }}
+      shell: bash
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
+      run: |
+        if [ "$VERBOSE" = "true" ]; then
+          set -x
+        fi
+        DNS_FILTER='evt.type in {"recvmsg", "read", "recv", "recvfrom"} and fd.rport == 53 and fd.l4proto == "udp"'
+        DNS_OUTPUT="%evt.buffer"
+        "$GITHUB_ACTION_PATH/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$DNS_FILTER" "$DNS_OUTPUT" "/tmp/buffers.txt"
+        : > /tmp/dns_extract_json.txt
+        if [[ ! -s /tmp/buffers.txt ]]; then
+          echo "Warning: No contacted DNS domains found"
+          exit 0
+        fi
+        python3 "$GITHUB_ACTION_PATH/../common/dns_domains.py" < /tmp/buffers.txt > /tmp/dns_extract_json.txt
+
+    # Executable hashes are generated on the capture runner by stop.
+    # Do not overwrite the downloaded hashes with files from this runner.
+    - name: Extract docker container images
+      if: ${{ inputs.extract-containers == 'true' }}
+      shell: bash
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        CAPTURE_IMAGE_REF: ${{ steps.replay_image.outputs.image-ref }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        FILTERS_CONFIG: ${{ steps.replay_detector.outputs.config_file }}
+      run: |
+        if [ "$VERBOSE" = "true" ]; then
+          set -x
+        fi
+        CONTAINER_FILTER='container.id and container.id != "host"'
+        CONTAINER_OUTPUT="%container.name,%container.image.repository"
+        "$GITHUB_ACTION_PATH/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$CONTAINER_FILTER" "$CONTAINER_OUTPUT" "/tmp/containers.txt"
+        if [[ -s /tmp/containers.txt ]]; then
+          sort -u -o /tmp/containers.txt /tmp/containers.txt
+          echo "Sorted /tmp/containers.txt"
         else
-          python3 "${{github.action_path}}/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" --user_input "$OPENAI_USER_PROMPT" >> /tmp/report_openai.md
+          echo "File /tmp/containers.txt is empty. Impossible to sort it."
         fi
-        echo -e "\n" >> /tmp/report_openai.md
-        cat /tmp/report_output.md >> /tmp/report_openai.md
-        mv /tmp/report_openai.md /tmp/report_output.md
-      fi
 
-      REPORT_SIZE=$(wc -c < /tmp/report_output.md)
-      SUMMARY_LIMIT=$((900 * 1024))
+    - name: Retrieve Job Info using GitHub API
+      shell: bash
+      env:
+        RUN_ID: ${{ github.run_id }}
+        REPO: ${{ github.repository }}
+        GITHUB_TOKEN: ${{ github.token }}
+        VERBOSE: ${{ inputs.verbose }}
+      run: |
+        # Do not trace requests containing credentials.
+        echo "Retrieving details for run_id=$RUN_ID"
+        curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" \
+          -H "Accept: application/vnd.github.v3+json" \
+          https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs > jobs.json
 
-      echo "Report size: $REPORT_SIZE bytes"
+        # Parse JSON and retrieve step info with timestamps
+        echo "Job details:"
+        jq -c '.jobs[] | {job_id: .id, job_name: .name, steps: .steps[] | {name: .name, started_at: .started_at, completed_at: .completed_at, status: .status}}' jobs.json > steps.json
 
-      if (( REPORT_SIZE <= SUMMARY_LIMIT )); then
-        cat /tmp/report_output.md >> "$GITHUB_STEP_SUMMARY"
-      else
-        {
-          echo "# Ghost-Based Sensors report"
-          echo ""
-          echo "The full security report exceeds the summary size limit."
-          echo ""
-          echo "**Report size:** $REPORT_SIZE bytes"
-          echo ""
+        if [[ "$VERBOSE" == "true" ]]; then
+          cat steps.json
+        fi
+        mv steps.json /tmp/steps.json
 
-          if [[ -s /tmp/detection_events.json ]]; then
-            echo "## Detection Events"
-            echo ""
-            jq -s '
-              group_by(.rule)
-              | map({rule: .[0].rule, count: length})
-              | sort_by(-.count)
-            ' /tmp/detection_events.json |
-              jq -r '.[] | "- \(.rule): \(.count) events"'
+    - name: Run reputation checks
+      id: reputation
+      if: ${{ inputs.reputation-api-key != '' || env.VT_API_KEY != '' }}
+      shell: bash
+      env:
+        REPUTATION_API_KEY: ${{ inputs.reputation-api-key || env.VT_API_KEY }}
+        ACTION_PATH: ${{ github.action_path }}
+        LOOKUP_IPS: ${{ inputs.extract-connections }}
+        LOOKUP_DNS: ${{ inputs.extract-dns == 'true' && inputs.reputation-dns == 'true' }}
+        LOOKUP_HASHES: ${{ inputs.extract-hashes }}
+      run: |
+        directory=$(mktemp -d /tmp/gbs-reputation.XXXXXXXX)
+        args=()
+        if [[ "$LOOKUP_IPS" == true ]]; then args+=(--ips /tmp/outbound.txt); fi
+        if [[ "$LOOKUP_DNS" == true ]]; then args+=(--domains /tmp/dns_extract_json.txt); fi
+        if [[ "$LOOKUP_HASHES" == true ]]; then args+=(--hashes /tmp/hashes.txt); fi
+        if python3 -I "$ACTION_PATH/src/integrations/reputation.py" --output-dir "$directory" "${args[@]}"; then
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+        else
+          rm -rf -- "$directory"
+          echo '::warning::Reputation checks failed. Reporting original evidence.'
+        fi
+
+    - name: Build summary
+      shell: bash
+      env:
+        RUN_ID: ${{ github.run_id }}
+        REPO: ${{ github.repository }}
+        VERBOSE: ${{ inputs.verbose }}
+        GITHUB_TOKEN: ${{ github.token }}
+        REPUTATION_DIRECTORY: ${{ steps.reputation.outputs.directory }}
+        ACTION_PATH: ${{ github.action_path }}
+        EXTRACT_IPS: ${{ inputs.extract-connections }}
+        EXTRACT_DNS: ${{ inputs.extract-dns }}
+        EXTRACT_HASHES: ${{ inputs.extract-hashes }}
+        OPENAI_MODEL: ${{ inputs.openai-model }}
+        OPENAI_USER_PROMPT: ${{ inputs.openai-user-prompt }}
+      run: |
+        # This step may use external API credentials; never enable shell tracing.
+        python3 -m pip install -r "$GITHUB_ACTION_PATH/../common/requirements.txt"
+        echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
+        # Detection events
+        if [[ -s /tmp/detection_events.json ]]; then
+          echo "Printing triggered rules in Job summary"
+          echo "## Detection Events" >> /tmp/report_output.md
+          content=$(python3 "$GITHUB_ACTION_PATH/../common/events_to_md.py" /tmp/detection_events.json /tmp/steps.json)
+          echo "$content" >> /tmp/report_output.md
+
+          if ${{ github.event_name == 'pull_request' }}; then
+            echo "Creating PR comment with triggered signatures"
+
+            jq -s \
+              --arg url "https://github.com/$REPO/actions/runs/$RUN_ID" \
+              '{
+                body: (
+                  "## Ghost-Based Sensors report\n\n" +
+                  "**Total events:** " + (length | tostring) + "\n\n" +
+                  "| Rule | Events |\n|---|---:|\n" +
+                  (
+                    group_by(.rule)
+                    | map({rule: .[0].rule, count: length})
+                    | sort_by(-.count)
+                    | .[:20]
+                    | map("| \(.rule) | \(.count) |")
+                    | join("\n")
+                  ) +
+                  "\n\n[View full analysis report](\($url))"
+                )
+              }' /tmp/detection_events.json |
+            curl --fail-with-body --silent --show-error \
+              -X POST \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data-binary @- \
+              "https://api.github.com/repos/$REPO/issues/${{ github.event.pull_request.number }}/comments" ||
+            echo "::warning::Unable to post security report PR comment"
           fi
 
-          echo ""
-          echo "Download the full security report from the workflow artifacts."
-        } >> "$GITHUB_STEP_SUMMARY"
-      fi
-      
-  - name: Upload full security report
-    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-    with:
-      name: security-report-${{ github.job }}-${{ github.run_attempt }}
-      path: /tmp/report_output.md
-      if-no-files-found: error
-      retention-days: 7
+        fi
+
+        # Processes
+        if [[ -s /tmp/proc.txt ]]; then
+          echo "## Processes" >> /tmp/report_output.md
+          python3 "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/proc.txt >> /tmp/report_output.md
+        fi
+
+        # Written files
+        if [[ -s /tmp/files_written.txt ]]; then
+          echo "## Written Files" >> /tmp/report_output.md
+          python3 "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/files_written.txt >> /tmp/report_output.md
+        fi
+
+        # Prefer this run's enriched copies, keeping the raw evidence intact.
+        report_evidence() {
+          local enabled=$1 title=$2 name=$3 file="/tmp/$3"
+          if [[ "$enabled" != true || ! -s "$file" ]]; then return 0; fi
+          if [[ -n "$REPUTATION_DIRECTORY" && -s "$REPUTATION_DIRECTORY/$name" ]]; then
+            file="$REPUTATION_DIRECTORY/$name"
+          fi
+          echo "## $title" >> /tmp/report_output.md
+          python3 "$ACTION_PATH/src/json_to_md.py" "$file" >> /tmp/report_output.md
+          echo "" >> /tmp/report_output.md
+        }
+        report_evidence "$EXTRACT_IPS" "Contacted IPs" outbound.txt
+        report_evidence "$EXTRACT_DNS" "Contacted DNS Domains" dns_extract_json.txt
+
+        # Containers
+        if [[ -s /tmp/containers.txt ]]; then
+          echo "## Containers" >> /tmp/report_output.md
+          python3 "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/containers.txt >> /tmp/report_output.md
+        fi
+
+        report_evidence "$EXTRACT_HASHES" "Executable Hashes" hashes.txt
+        if [[ "$REPUTATION_DIRECTORY" == /tmp/gbs-reputation.???????? ]]; then
+          rm -rf -- "$REPUTATION_DIRECTORY"
+        fi
+
+        # If OpenAI API key is set, create a brief summary using OpenAI
+        if ${{ env.OPENAI_API_KEY != '' }}; then
+          echo "Creating Report Summary using OpenAI"
+          echo "# Report Summary" >> /tmp/report_openai.md
+          echo "Installing python dependencies"
+          python3 -m pip install -r "$GITHUB_ACTION_PATH/src/integrations/openai/requirements.txt"
+          echo "Calling OpenAI APIs for summary"
+          if [[ -z "$OPENAI_USER_PROMPT" ]]; then
+            python3 "$GITHUB_ACTION_PATH/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" >> /tmp/report_openai.md
+          else
+            python3 "$GITHUB_ACTION_PATH/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" --user_input "$OPENAI_USER_PROMPT" >> /tmp/report_openai.md
+          fi
+          echo -e "\n" >> /tmp/report_openai.md
+          cat /tmp/report_output.md >> /tmp/report_openai.md
+          mv /tmp/report_openai.md /tmp/report_output.md
+        fi
+
+        REPORT_SIZE=$(wc -c < /tmp/report_output.md)
+        SUMMARY_LIMIT=$((900 * 1024))
+
+        echo "Report size: $REPORT_SIZE bytes"
+
+        if (( REPORT_SIZE <= SUMMARY_LIMIT )); then
+          cat /tmp/report_output.md >> "$GITHUB_STEP_SUMMARY"
+        else
+          {
+            echo "# Ghost-Based Sensors report"
+            echo ""
+            echo "The full security report exceeds the summary size limit."
+            echo ""
+            echo "**Report size:** $REPORT_SIZE bytes"
+            echo ""
+
+            if [[ -s /tmp/detection_events.json ]]; then
+              echo "## Detection Events"
+              echo ""
+              jq -s '
+                group_by(.rule)
+                | map({rule: .[0].rule, count: length})
+                | sort_by(-.count)
+              ' /tmp/detection_events.json |
+                jq -r '.[] | "- \(.rule): \(.count) events"'
+            fi
+
+            echo ""
+            echo "Download the full security report from the workflow artifacts."
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Upload full security report
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: security-report-${{ github.job }}-${{ github.run_attempt }}
+        path: /tmp/report_output.md
+        if-no-files-found: error
+        retention-days: 7

@@ -16,9 +16,12 @@ if [[ "$scap_file" != /tmp/* || "$output" != /tmp/* ]]; then
   exit 1
 fi
 args=()
-IFS=, read -r -a requested_fields <<< "$fields"
+IFS=, read -r -a requested_fields <<<"$fields"
 for field in "${requested_fields[@]}"; do
-  [[ "$field" =~ ^%[a-zA-Z0-9_.]+$ ]] || { echo 'Invalid output field' >&2; exit 1; }
+  [[ "$field" =~ ^%[a-zA-Z0-9_.]+$ ]] || {
+    echo 'Invalid output field' >&2
+    exit 1
+  }
   args+=(-e "${field#%}")
 done
 # Strato emits a JSON array with fields under _source.layers. Stage the result
@@ -37,5 +40,5 @@ docker run --rm \
   -n \
   -r "$scap_file" \
   -Y "$filter" \
-  -T json "${args[@]}" > "$raw"
-python3 "$(dirname "${BASH_SOURCE[0]}")/normalize_evidence.py" "$fields" < "$raw" | sort -u > "$output"
+  -T json "${args[@]}" >"$raw"
+python3 "$(dirname "${BASH_SOURCE[0]}")/normalize_evidence.py" "$fields" <"$raw" | sort -u >"$output"

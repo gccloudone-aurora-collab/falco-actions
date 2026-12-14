@@ -1,7 +1,6 @@
 # Modified by GC Cloud One for Ghost-Based Sensors.
-import time
 from openai import OpenAI
-
+from openai.types.chat import ChatCompletionMessageParam
 
 SYSTEM_CONTENT_PROMPT = (
     "You are the Ghost-Based Sensors assistant, an expert and highly technical cybersecurity assistant "
@@ -11,6 +10,7 @@ SYSTEM_CONTENT_PROMPT = (
     "processes spawned, and connections and so on."
 )
 
+
 class OpenAIRequest:
     def __init__(self, report, model, user_input=None):
         self.report = report
@@ -18,32 +18,22 @@ class OpenAIRequest:
         self.user_input = user_input
 
     def generate_description(self):
-        attempts=0
-        rec=""
-        client = OpenAI()
+        messages: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": SYSTEM_CONTENT_PROMPT},
+            {
+                "role": "user",
+                "content": f"Summarize possible threats in this Markdown report:\n\n{self.report}",
+            },
+        ]
+        if self.user_input is not None:
+            messages.append({"role": "user", "content": self.user_input})
 
-        while rec == "" and attempts < 3:
-            try:
-                # Send prompt to the OpenAI API
-                if self.user_input is not None:
-                    response = client.chat.completions.create(
-                        model=f"{str(self.model)}",
-                        messages = [
-                            {"role": "system", "content": SYSTEM_CONTENT_PROMPT},                            
-                            {"role": "user","content": f"Provide a summary highlight the possible threats of the following markdown file:\n\n{str(self.report)}"},
-                            {"role": "user","content": f"{str(self.user_input)}"}
-                        ])
-                else:
-                    response = client.chat.completions.create(
-                        model=f"{str(self.model)}",
-                        messages=[
-                            {"role": "system", "content": SYSTEM_CONTENT_PROMPT},                        
-                            {"role": "user","content": f"Provide a summary highlight the possible threats of the following markdown file:\n\n{str(self.report)}"}
-                        ])
-                
-                rec = response.choices[0].message.content.strip()
-            except Exception as e:
-                print(e)
-                time.sleep(1)
-            attempts += 1
-        return rec
+        # Let the SDK retry transient API errors. Only retry empty completions here.
+        with OpenAI(max_retries=2) as client:
+            for _ in range(3):
+                response = client.chat.completions.create(model=self.model, messages=messages)
+                if response.choices:
+                    summary = (response.choices[0].message.content or "").strip()
+                    if summary:
+                        return summary
+        raise RuntimeError("The summary service returned no content.")

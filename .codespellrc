@@ -1,0 +1,5 @@
+[codespell]
+check-hidden =
+skip = .git,*.log,super-linter-output
+# Tetragon matchBinaries operator
+ignore-words-list = NotIn

@@ -1,0 +1,9 @@
+---
+extends: markdownlint/style/prettier
+
+# Prettier wraps prose. Long links, tables and command examples stay intact.
+MD013: false
+MD024:
+  siblings_only: true
+MD060:
+  style: aligned

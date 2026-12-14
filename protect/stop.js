@@ -9,7 +9,8 @@ function stop(env) {
   try {
     if (!name) return; // Startup was interrupted before the policy became ready.
     const { overrides, signals } = agent.enforcementCounts(id, name);
-    const summary = 'Policy **' + name + '** recorded ' + overrides + ' overrides and ' + signals + ' signals.';
+    const summary =
+      'Policy **' + name + '** recorded ' + overrides + ' overrides and ' + signals + ' signals.';
     console.log(summary);
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, '## Runner protection\n\n' + summary + '\n');
     if (env.STATE_failOnEnforcement === 'true' && (overrides || signals)) {

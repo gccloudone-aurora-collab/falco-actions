@@ -1,3 +1,4 @@
+---
 # Modified by GC Cloud One for Ghost-Based Sensors.
 name: 'Ghost-Based Sensors - Start'
 description: 'Start live monitoring or capture system calls on a GitHub Actions runner'
@@ -27,7 +28,6 @@ inputs:
     default: 'warning'
   detector-version:
     description: 'Detector image tag, SHA256 digest, or tag@sha256:digest'
-    type: string
     required: false
     # renovate: datasource=docker depName=falcosecurity/falco
     default: '0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e'
@@ -37,19 +37,16 @@ inputs:
     default: '1.0.0-r6@sha256:7e6bddc74c7cf0ce8e50b81e1695589f2c4f66b92d5e8fd729f2e4c315367633'
   config-file:
     description: 'Start action with a config file. Only used in analyze mode'
-    type: string
     required: false
     default: 'src/syscall_ignore.config'
   custom-rule-file:
     description: 'Custom rule file'
-    type: string
     default: ''
     required: false
   cicd-rules:
     description: 'Load the bundled CI/CD detection rules'
-    type: boolean
     required: false
-    default: true
+    default: 'true'
   verbose:
     description: 'Enable verbose logs'
     required: false
@@ -61,196 +58,196 @@ outputs:
 runs:
   using: 'composite'
   steps:
-  - name: Validate mode
-    shell: bash
-    env:
-      MODE: ${{ inputs.mode }}
-      ACTION_PATH: ${{ github.action_path }}
-    run: |
-      source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_mode "$MODE"
-  - name: Start monitoring
-    if: ${{ inputs.mode == 'live' }}
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      DETECTOR_VERSION: ${{ inputs.detector-version }}
-      DETECTOR_IMAGE: ${{ inputs.detector-image }}
-      DETECTOR_LOG_LEVEL: ${{ inputs.detector-log-level }}
-      DETECTOR_PRIORITY: ${{ inputs.detector-priority }}
-      ACTION_PATH: ${{ github.action_path }}
-      CUSTOM_RULE_FILE: ${{ inputs.custom-rule-file }}
-      DEFAULT_CI_CD_RULES: ${{ inputs.cicd-rules }}
-    shell: bash
-    run: |
-      if [[ "$VERBOSE" == "true" ]]; then
-        set -x
-      fi
-
-      source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_detector_level "$DETECTOR_LOG_LEVEL"
-      validate_detector_level "$DETECTOR_PRIORITY"
-      FULL_IMAGE=$(resolve_image "$DETECTOR_IMAGE" "$DETECTOR_VERSION")
-      FULL_IMAGE=$(pin_image "$FULL_IMAGE")
-      mounts=()
-      if [[ -n "$CUSTOM_RULE_FILE" ]]; then
-        [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom detection rule file not found'; exit 1; }
-        mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
-      fi
-      if [[ "$DEFAULT_CI_CD_RULES" == "true" ]]; then
-        mounts+=(-v "$ACTION_PATH/../rules/cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")
-      fi
-      sudo rm -f /tmp/detection_events.json /tmp/report_output.md
-      docker run -d \
-        --name detector \
-        --privileged \
-        -v /tmp:/tmp \
-        -v /var/run/docker.sock:/host/var/run/docker.sock \
-        -v /proc:/host/proc:ro \
-        -v /etc:/host/etc:ro \
-        "${mounts[@]}" \
-        --entrypoint falco "$FULL_IMAGE" \
-        -o "log_level=$DETECTOR_LOG_LEVEL" \
-        -o "priority=$DETECTOR_PRIORITY" \
-        -o "json_output=true" \
-        -o "file_output.enabled=true" \
-        -o "file_output.keep_alive=false" \
-        -o "file_output.filename=/tmp/detection_events.json" \
-        -o "engine.kind=modern_ebpf"
-
-      # Wait for the detector container to be fully started
-      for i in {1..30}; do
-        if docker ps --filter "name=detector" --filter "status=running" | grep -q detector; then
-          break
-        fi
-        sleep 1
-      done
-
-      if ! docker ps --filter "name=detector" --filter "status=running" | grep -q detector; then
-        echo "Detector container failed to start"
-        exit 1
-      fi
-
-      docker logs detector
-
-  - name: Start capture
-    id: capture
-    if: ${{ inputs.mode == 'analyze' }}
-    env:
-      VERBOSE: ${{ inputs.verbose }}
-      CONFIG_FILE: ${{ inputs.config-file }}
-      CAPTURE_IMAGE: ${{ inputs.capture-image }}
-      CAPTURE_VERSION: ${{ inputs.capture-version }}
-      REQUESTED_REF: ${{ inputs.capture-image-ref }}
-      CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      ACTION_PATH: ${{ github.action_path }}
-    shell: bash
-    run: |
-      if [[ "$VERBOSE" == "true" ]]; then
-        set -x
-      fi
-
-      IGNORE_FILTER_FOLDER="$ACTION_PATH/src"
-
-      if [ "$CONFIG_FILE" != "src/syscall_ignore.config" ]; then
-        echo "Using custom config file $CONFIG_FILE"
-      else
-        echo "Using default config"
-        CONFIG_FILE="${{github.action_path}}/$CONFIG_FILE"
-      fi
-
-      if [ ! -e "$CONFIG_FILE" ]; then
-        echo "Config file $CONFIG_FILE does not exist."
-        exit 1
-      fi
-
-      if [[ "$VERBOSE" == "true" ]]; then
-        echo "Config File:"
-        cat "$CONFIG_FILE"
-      fi
-
-      echo "Creating ignore filters"
-      IGNORE_SYSCALLS_FILTER="and not evt.type in ( $(jq -r -f "$IGNORE_FILTER_FOLDER/ignore_syscalls.jq" "$CONFIG_FILE") ) "
-
-      if [[ "$VERBOSE" == "true" ]]; then
-        echo "Ignored Syscalls:"
-        echo $IGNORE_SYSCALLS_FILTER
-      fi
-
-      source "$ACTION_PATH/../common/resolve_image.sh"
-      validate_capture_log_level "$CAPTURE_LOG_LEVEL"
-      FULL_IMAGE=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
-      sudo rm -f /tmp/capture.scap /tmp/capture-metadata.json /tmp/proc.txt /tmp/hashes.txt
-      echo "Creating capture container: $FULL_IMAGE"
-      docker run -d --init --name capture --privileged \
-        --pid=host --network=host \
-        --stop-signal SIGINT \
-        -e HOST_ROOT=/host \
-        -v /proc:/host/proc:ro \
-        -v /etc:/host/etc:ro \
-        -v /sys:/sys:ro \
-        -v /tmp:/tmp \
-        --entrypoint dumpcalls "$FULL_IMAGE" \
-        --extcap-interface=modern_bpf \
-        --capture \
-        --fifo=/tmp/capture.scap \
-        --log-level "$CAPTURE_LOG_LEVEL" \
-        --extcap-capture-filter "not evt.type in (switch) $IGNORE_SYSCALLS_FILTER"
-        echo "Capture started"
-
-      # Ensure capture container is running
-      for i in {1..30}; do
-        if [[ "$(docker inspect -f '{{.State.Running}}' capture 2>/dev/null)" != "true" ]]; then
-          break
+    - name: Validate mode
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        source "$ACTION_PATH/../common/resolve_image.sh"
+        validate_mode "$MODE"
+    - name: Start monitoring
+      if: ${{ inputs.mode == 'live' }}
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        DETECTOR_VERSION: ${{ inputs.detector-version }}
+        DETECTOR_IMAGE: ${{ inputs.detector-image }}
+        DETECTOR_LOG_LEVEL: ${{ inputs.detector-log-level }}
+        DETECTOR_PRIORITY: ${{ inputs.detector-priority }}
+        ACTION_PATH: ${{ github.action_path }}
+        CUSTOM_RULE_FILE: ${{ inputs.custom-rule-file }}
+        DEFAULT_CI_CD_RULES: ${{ inputs.cicd-rules }}
+      shell: bash
+      run: |
+        if [[ "$VERBOSE" == "true" ]]; then
+          set -x
         fi
 
-        if [[ -s /tmp/capture.scap ]]; then
-          echo "Capture is ready"
-          break
+        source "$ACTION_PATH/../common/resolve_image.sh"
+        validate_detector_level "$DETECTOR_LOG_LEVEL"
+        validate_detector_level "$DETECTOR_PRIORITY"
+        FULL_IMAGE=$(resolve_image "$DETECTOR_IMAGE" "$DETECTOR_VERSION")
+        FULL_IMAGE=$(pin_image "$FULL_IMAGE")
+        mounts=()
+        if [[ -n "$CUSTOM_RULE_FILE" ]]; then
+          [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom detection rule file not found'; exit 1; }
+          mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
+        fi
+        if [[ "$DEFAULT_CI_CD_RULES" == "true" ]]; then
+          mounts+=(-v "$ACTION_PATH/../rules/cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")
+        fi
+        sudo rm -f /tmp/detection_events.json /tmp/report_output.md
+        docker run -d \
+          --name detector \
+          --privileged \
+          -v /tmp:/tmp \
+          -v /var/run/docker.sock:/host/var/run/docker.sock \
+          -v /proc:/host/proc:ro \
+          -v /etc:/host/etc:ro \
+          "${mounts[@]}" \
+          --entrypoint falco "$FULL_IMAGE" \
+          -o "log_level=$DETECTOR_LOG_LEVEL" \
+          -o "priority=$DETECTOR_PRIORITY" \
+          -o "json_output=true" \
+          -o "file_output.enabled=true" \
+          -o "file_output.keep_alive=false" \
+          -o "file_output.filename=/tmp/detection_events.json" \
+          -o "engine.kind=modern_ebpf"
+
+        # Wait for the detector container to be fully started
+        for i in {1..30}; do
+          if docker ps --filter "name=detector" --filter "status=running" | grep -q detector; then
+            break
+          fi
+          sleep 1
+        done
+
+        if ! docker ps --filter "name=detector" --filter "status=running" | grep -q detector; then
+          echo "Detector container failed to start"
+          exit 1
         fi
 
-        sleep 1
-      done
+        docker logs detector
 
-      if [[ "$(docker inspect -f '{{.State.Running}}' capture 2>/dev/null)" != "true" ]] \
-        || [[ ! -s /tmp/capture.scap ]]; then
-        echo "::error::Capture failed to initialize"
-        docker logs capture || true
-        docker inspect capture --format '{{json .State}}' || true
-        exit 1
-      fi
+    - name: Start capture
+      id: capture
+      if: ${{ inputs.mode == 'analyze' }}
+      env:
+        VERBOSE: ${{ inputs.verbose }}
+        CONFIG_FILE: ${{ inputs.config-file }}
+        CAPTURE_IMAGE: ${{ inputs.capture-image }}
+        CAPTURE_VERSION: ${{ inputs.capture-version }}
+        REQUESTED_REF: ${{ inputs.capture-image-ref }}
+        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        ACTION_PATH: ${{ github.action_path }}
+      shell: bash
+      run: |
+        if [[ "$VERBOSE" == "true" ]]; then
+          set -x
+        fi
 
-      if ! docker ps --filter "name=capture" --filter "status=running" | grep -q capture; then
-        echo "Capture container failed to start"
+        IGNORE_FILTER_FOLDER="$ACTION_PATH/src"
 
-        echo "::group::Capture diagnostics"
+        if [ "$CONFIG_FILE" != "src/syscall_ignore.config" ]; then
+          echo "Using custom config file $CONFIG_FILE"
+        else
+          echo "Using default config"
+          CONFIG_FILE="$GITHUB_ACTION_PATH/$CONFIG_FILE"
+        fi
 
-        echo "=== Host Kernel ==="
-        uname -a
+        if [ ! -e "$CONFIG_FILE" ]; then
+          echo "Config file $CONFIG_FILE does not exist."
+          exit 1
+        fi
 
-        echo "=== Container Status ==="
-        docker ps -a
+        if [[ "$VERBOSE" == "true" ]]; then
+          echo "Config File:"
+          cat "$CONFIG_FILE"
+        fi
 
-        echo "=== Container State ==="
-        docker inspect capture --format '{{json .State}}' || true
+        echo "Creating ignore filters"
+        IGNORE_SYSCALLS_FILTER="and not evt.type in ( $(jq -r -f "$IGNORE_FILTER_FOLDER/ignore_syscalls.jq" "$CONFIG_FILE") ) "
 
-        echo "=== Container Logs ==="
-        docker logs capture || true
+        if [[ "$VERBOSE" == "true" ]]; then
+          echo "Ignored Syscalls:"
+          echo $IGNORE_SYSCALLS_FILTER
+        fi
 
-        echo "=== Kernel Logs ==="
-        sudo dmesg | tail -100 || true
+        source "$ACTION_PATH/../common/resolve_image.sh"
+        validate_capture_log_level "$CAPTURE_LOG_LEVEL"
+        FULL_IMAGE=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
+        sudo rm -f /tmp/capture.scap /tmp/capture-metadata.json /tmp/proc.txt /tmp/hashes.txt
+        echo "Creating capture container: $FULL_IMAGE"
+        docker run -d --init --name capture --privileged \
+          --pid=host --network=host \
+          --stop-signal SIGINT \
+          -e HOST_ROOT=/host \
+          -v /proc:/host/proc:ro \
+          -v /etc:/host/etc:ro \
+          -v /sys:/sys:ro \
+          -v /tmp:/tmp \
+          --entrypoint dumpcalls "$FULL_IMAGE" \
+          --extcap-interface=modern_bpf \
+          --capture \
+          --fifo=/tmp/capture.scap \
+          --log-level "$CAPTURE_LOG_LEVEL" \
+          --extcap-capture-filter "not evt.type in (switch) $IGNORE_SYSCALLS_FILTER"
+          echo "Capture started"
 
-        echo "::endgroup::"
+        # Ensure capture container is running
+        for i in {1..30}; do
+          if [[ "$(docker inspect -f '{{.State.Running}}' capture 2>/dev/null)" != "true" ]]; then
+            break
+          fi
 
-        docker rm -f capture || true
-        exit 1
-      fi
+          if [[ -s /tmp/capture.scap ]]; then
+            echo "Capture is ready"
+            break
+          fi
 
-      printf 'image-ref=%s\n' "$FULL_IMAGE" >> "$GITHUB_OUTPUT"
-      jq -n --arg image "$FULL_IMAGE" --arg level "$CAPTURE_LOG_LEVEL" \
-        --arg kernel "$(uname -r)" \
-        '{schema_version:3,capture_image_ref:$image,capture_log_level:$level,kernel_version:$kernel,capture_engine:"modern_bpf",capture_tool:"dumpcalls"}' \
-        > /tmp/capture-metadata.json
-      if [[ "$VERBOSE" == "true" ]]; then
-        docker ps -a
-        docker logs capture
-      fi
+          sleep 1
+        done
+
+        if [[ "$(docker inspect -f '{{.State.Running}}' capture 2>/dev/null)" != "true" ]] \
+          || [[ ! -s /tmp/capture.scap ]]; then
+          echo "::error::Capture failed to initialize"
+          docker logs capture || true
+          docker inspect capture --format '{{json .State}}' || true
+          exit 1
+        fi
+
+        if ! docker ps --filter "name=capture" --filter "status=running" | grep -q capture; then
+          echo "Capture container failed to start"
+
+          echo "::group::Capture diagnostics"
+
+          echo "=== Host Kernel ==="
+          uname -a
+
+          echo "=== Container Status ==="
+          docker ps -a
+
+          echo "=== Container State ==="
+          docker inspect capture --format '{{json .State}}' || true
+
+          echo "=== Container Logs ==="
+          docker logs capture || true
+
+          echo "=== Kernel Logs ==="
+          sudo dmesg | tail -100 || true
+
+          echo "::endgroup::"
+
+          docker rm -f capture || true
+          exit 1
+        fi
+
+        printf 'image-ref=%s\n' "$FULL_IMAGE" >> "$GITHUB_OUTPUT"
+        jq -n --arg image "$FULL_IMAGE" --arg level "$CAPTURE_LOG_LEVEL" \
+          --arg kernel "$(uname -r)" \
+          '{schema_version:3,capture_image_ref:$image,capture_log_level:$level,kernel_version:$kernel,capture_engine:"modern_bpf",capture_tool:"dumpcalls"}' \
+          > /tmp/capture-metadata.json
+        if [[ "$VERBOSE" == "true" ]]; then
+          docker ps -a
+          docker logs capture
+        fi
