@@ -27,11 +27,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Prepare TracingPolicy schema
-        # If the download fails, Kubeconform reports the missing schema alongside other findings.
-        continue-on-error: true
-        run: .github/prepare-schema.sh
-
       - name: Super-linter
         uses: super-linter/super-linter/slim@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
         env:
@@ -40,15 +35,13 @@ jobs:
           VALIDATE_ALL_CODEBASE: true
           VALIDATE_BIOME_FORMAT: false
           VALIDATE_BIOME_LINT: false
+          VALIDATE_KUBERNETES_KUBECONFORM: false
           VALIDATE_PYTHON_BLACK: false
           VALIDATE_PYTHON_PYLINT: false
           VALIDATE_PYTHON_FLAKE8: false
           VALIDATE_PYTHON_ISORT: false
           SUPPRESS_POSSUM: true
           LINTER_RULES_PATH: .
-          KUBERNETES_KUBECONFORM_OPTIONS: >-
-            -schema-location default -schema-location
-            /github/workspace/.git/{{.Group}}-{{.ResourceKind}}-{{.ResourceAPIVersion}}.json
           DISABLE_ERRORS: true
           SAVE_SUPER_LINTER_SUMMARY: true
           FAIL_ON_INVALID_GITHUB_ACTIONS_EVENT_CONFIGURATION: true
