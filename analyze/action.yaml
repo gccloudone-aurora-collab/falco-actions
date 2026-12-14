@@ -91,6 +91,10 @@ inputs:
     description: 'Enable verbose logs'
     required: false
     default: 'false'
+outputs:
+  detection-count:
+    description: 'Total Falco events emitted during replay, including repeated rule matches'
+    value: ${{ steps.replay_detector.outputs.detection-count }}
 runs:
   using: 'composite'
   steps:
@@ -187,6 +191,13 @@ runs:
           -o "json_output=true" -o "file_output.enabled=true" -o "file_output.keep_alive=false" \
           -o "file_output.filename=/tmp/detection_events.json" -o "engine.kind=replay" \
           -o "engine.replay.capture_file=/tmp/capture.scap"
+
+        # Falco may omit the output file when no rules match.
+        count=0
+        if [[ -e /tmp/detection_events.json ]]; then
+          count=$(jq -n 'reduce inputs as $event (0; . + 1)' /tmp/detection_events.json)
+        fi
+        printf 'detection-count=%s\n' "$count" >> "$GITHUB_OUTPUT"
 
     - name: Extract outbound connections
       if: ${{ inputs.extract-connections == 'true' }}
