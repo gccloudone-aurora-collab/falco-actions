@@ -291,7 +291,7 @@ runs:
           set -x
         fi
         CONTAINER_FILTER='container.id and container.id != "host"'
-        CONTAINER_OUTPUT="%container.name,%container.image.repository"
+        CONTAINER_OUTPUT="%container.id,%container.name,%container.image.repository,%container.image.tag"
         "$GITHUB_ACTION_PATH/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$CONTAINER_FILTER" "$CONTAINER_OUTPUT" "/tmp/containers.txt"
         if [[ -s /tmp/containers.txt ]]; then
           sort -u -o /tmp/containers.txt /tmp/containers.txt
