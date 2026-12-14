@@ -404,3 +404,57 @@ jobs:
           [[ "$IMAGE" =~ ^quay.io/cilium/tetragon@sha256:[a-f0-9]{64}$ ]]
           docker exec "$CONTAINER" tetra tracingpolicy list -o json |
             jq -e --arg name "$POLICY" 'any(.policies[]; .name == $name and (.stats.action_counters.override | tonumber) > 0)'
+
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [one, two, three]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./start
+        id: sensor
+        with:
+          mode: analyze
+      - name: Run workload
+        run: |
+          /usr/bin/touch /tmp/matrix-evidence
+          sleep 2
+      - uses: ./stop
+        if: always() && steps.sensor.outcome == 'success'
+        with:
+          mode: analyze
+          artifact-prefix: worker-${{ matrix.worker }}-
+
+  analyze-matrix:
+    needs: record
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./analyze
+        id: analysis
+        with:
+          artifact-prefixes: |
+            worker-one-
+            worker-two-
+            worker-three-
+          extract-hashes: true
+      - name: Check consolidated evidence
+        env:
+          CAPTURES: ${{ steps.analysis.outputs.capture-count }}
+          DETECTIONS: ${{ steps.analysis.outputs.detection-count }}
+        run: |
+          test "$CAPTURES" = 3
+          test "$DETECTIONS" = "$(jq -s length /tmp/detection_events.json)"
+          for worker in one two three; do
+            artifact="worker-$worker-capture"
+            grep -F "$artifact" /tmp/report_output.md
+            jq -se --arg name "$artifact" 'any(.[]; .capture == $name)' /tmp/proc.txt
+          done
