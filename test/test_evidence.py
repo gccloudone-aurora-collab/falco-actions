@@ -33,6 +33,53 @@ class EvidenceTests(unittest.TestCase):
             {"proc.exepath": '/tmp/a "quoted"\\file', "user.name": "runner"},
         )
 
+    def test_container_report_preserves_ids_and_merges_partial_metadata(self):
+        action = (ROOT / "analyze/action.yaml").read_text()
+        fields = action.split('CONTAINER_OUTPUT="', 1)[1].split('"', 1)[0]
+        layers = [
+            {},
+            {"container.id": ["host"]},
+            {"container.id": ["abc"], "container.name": ["sensor"]},
+            {"container.id": "abc", "container.image.repository": ["example/image"]},
+            {"container.id": ["abc"], "container.name": ["<NA>"], "container.image.tag": []},
+            {"container.id": ["def"]},
+        ]
+        result = subprocess.run(
+            ["python3", str(ROOT / "common/normalize_evidence.py"), fields],
+            input=json.dumps([{"_source": {"layers": item}} for item in layers]),
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            evidence = Path(directory) / "containers.txt"
+            evidence.write_text(result.stdout)
+            report = subprocess.run(
+                ["python3", str(ROOT / "analyze/src/json_to_md.py"), str(evidence)],
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+        self.assertEqual(
+            report.stdout.splitlines(),
+            [
+                "| container.id | container.name | container.image.repository | container.image.tag |",
+                "| --- | --- | --- | --- |",
+                "| abc | sensor | example/image | N/A |",
+                "| def | N/A | N/A | N/A |",
+            ],
+        )
+
+    def test_missing_selected_fields_do_not_generate_empty_rows(self):
+        result = subprocess.run(
+            ["python3", str(ROOT / "common/normalize_evidence.py"), "%proc.name"],
+            input=json.dumps([{"_source": {"layers": {}}}]),
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout, "")
+
     def test_empty_evidence_is_valid(self):
         result = subprocess.run(
             ["python3", str(ROOT / "common/normalize_evidence.py"), "%proc.exepath"],
