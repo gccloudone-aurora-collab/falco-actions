@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.3.0...v1.4.0) (2026-12-14)
+
+
+### Features
+
+* **analyze:** combine matrix captures in one analysis job ([#54](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/54)) ([0a5e302](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/0a5e3029197509154c63871feca04bd51db658ff))
+
 ## [1.3.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.2.1...v1.3.0) (2026-12-14)
 
 
