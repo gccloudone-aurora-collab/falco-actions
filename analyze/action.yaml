@@ -81,11 +81,11 @@ inputs:
     type: string
     default: 'src/filters.config'
     required: false
-  virustotal-api-key:
-    description: 'Optional VirusTotal secret for outbound IPs and extracted SHA-256 hashes'
+  reputation-api-key:
+    description: 'API key for external reputation checks on outbound IPs and extracted SHA-256 hashes'
     default: ''
-  virustotal-dns:
-    description: 'Also send DNS question names to VirusTotal. Enable only for non-sensitive names.'
+  reputation-dns:
+    description: 'Include DNS names in external reputation checks. Enable only for non-sensitive names.'
     default: 'false'
   openai-model:
     description: "Open AI model to use for summary"
@@ -221,7 +221,7 @@ runs:
       outbound_evidence=$(mktemp /tmp/outbound-evidence.XXXXXX)
       trap 'rm -f "$outbound_evidence"' EXIT
       "${{github.action_path}}/../common/extract_evidence.sh" filter "/tmp/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "$outbound_evidence"
-      # Keep the fd.sip key consumed by the report and VirusTotal integration.
+      # Keep the fd.sip key consumed by the report and reputation checks.
       jq -c '{"fd.sip": (."fd.sip.v4" // ."fd.sip.v6")} + del(."fd.sip.v4", ."fd.sip.v6")' \
         "$outbound_evidence" > /tmp/outbound.txt
 
@@ -334,27 +334,27 @@ runs:
       fi
       mv steps.json /tmp/steps.json
       
-  - name: Look up VirusTotal reputation
+  - name: Run reputation checks
     id: reputation
-    if: ${{ inputs.virustotal-api-key != '' || env.VT_API_KEY != '' }}
+    if: ${{ inputs.reputation-api-key != '' || env.VT_API_KEY != '' }}
     shell: bash
     env:
-      VT_API_KEY: ${{ inputs.virustotal-api-key || env.VT_API_KEY }}
+      REPUTATION_API_KEY: ${{ inputs.reputation-api-key || env.VT_API_KEY }}
       ACTION_PATH: ${{ github.action_path }}
       LOOKUP_IPS: ${{ inputs.extract-connections }}
-      LOOKUP_DNS: ${{ inputs.extract-dns == 'true' && inputs.virustotal-dns == 'true' }}
+      LOOKUP_DNS: ${{ inputs.extract-dns == 'true' && inputs.reputation-dns == 'true' }}
       LOOKUP_HASHES: ${{ inputs.extract-hashes }}
     run: |
-      directory=$(mktemp -d /tmp/gbs-vt.XXXXXXXX)
+      directory=$(mktemp -d /tmp/gbs-reputation.XXXXXXXX)
       args=()
       if [[ "$LOOKUP_IPS" == true ]]; then args+=(--ips /tmp/outbound.txt); fi
       if [[ "$LOOKUP_DNS" == true ]]; then args+=(--domains /tmp/dns_extract_json.txt); fi
       if [[ "$LOOKUP_HASHES" == true ]]; then args+=(--hashes /tmp/hashes.txt); fi
-      if python3 -I "$ACTION_PATH/src/integrations/virustotal/vt_script.py" --output-dir "$directory" "${args[@]}"; then
+      if python3 -I "$ACTION_PATH/src/integrations/reputation.py" --output-dir "$directory" "${args[@]}"; then
         echo "directory=$directory" >> "$GITHUB_OUTPUT"
       else
         rm -rf -- "$directory"
-        echo '::warning::VirusTotal enrichment failed. Reporting original evidence.'
+        echo '::warning::Reputation checks failed. Reporting original evidence.'
       fi
 
   - name: Build summary
@@ -364,7 +364,7 @@ runs:
       REPO: ${{ github.repository }}
       VERBOSE: ${{ inputs.verbose }}
       GITHUB_TOKEN: ${{ github.token }}
-      VT_DIRECTORY: ${{ steps.reputation.outputs.directory }}
+      REPUTATION_DIRECTORY: ${{ steps.reputation.outputs.directory }}
       ACTION_PATH: ${{ github.action_path }}
       EXTRACT_IPS: ${{ inputs.extract-connections }}
       EXTRACT_DNS: ${{ inputs.extract-dns }}
@@ -433,8 +433,8 @@ runs:
       report_evidence() {
         local enabled=$1 title=$2 name=$3 file="/tmp/$3"
         if [[ "$enabled" != true || ! -s "$file" ]]; then return 0; fi
-        if [[ -n "$VT_DIRECTORY" && -s "$VT_DIRECTORY/$name" ]]; then
-          file="$VT_DIRECTORY/$name"
+        if [[ -n "$REPUTATION_DIRECTORY" && -s "$REPUTATION_DIRECTORY/$name" ]]; then
+          file="$REPUTATION_DIRECTORY/$name"
         fi
         echo "## $title" >> /tmp/report_output.md
         python3 "$ACTION_PATH/src/json_to_md.py" "$file" >> /tmp/report_output.md
@@ -450,8 +450,8 @@ runs:
       fi
 
       report_evidence "$EXTRACT_HASHES" "Executable Hashes" hashes.txt
-      if [[ "$VT_DIRECTORY" == /tmp/gbs-vt.???????? ]]; then
-        rm -rf -- "$VT_DIRECTORY"
+      if [[ "$REPUTATION_DIRECTORY" == /tmp/gbs-reputation.???????? ]]; then
+        rm -rf -- "$REPUTATION_DIRECTORY"
       fi
 
       # If OpenAI API key is set, create a brief summary using OpenAI

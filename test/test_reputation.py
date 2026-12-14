@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from analyze.src.integrations.virustotal import vt_script as vt
+from analyze.src.integrations import reputation
 
 
 def response(malicious=0, suspicious=0, score=-4):
@@ -19,29 +19,29 @@ def response(malicious=0, suspicious=0, score=-4):
     return {"data": {"attributes": {"reputation": score, "last_analysis_stats": stats}}}
 
 
-class TestVirusTotal(unittest.TestCase):
+class TestReputation(unittest.TestCase):
     def setUp(self):
-        opener = patch.object(vt, "build_opener")
+        opener = patch.object(reputation, "build_opener")
         self.open = opener.start().return_value.open
         self.addCleanup(opener.stop)
-        self.client = vt.VirusTotal("test-key")
+        self.client = reputation.ReputationClient("test-key")
 
     def test_verdict_and_counts(self):
         for m, s, verdict in [(0, 0, "No detections"), (1, 0, "Review"), (0, 2, "Review"),
                               (3, 0, "Suspicious"), (0, 3, "Suspicious")]:
             with self.subTest(m=m, s=s):
-                self.assertEqual(vt.classify(response(m, s)), {
-                    "reputation": verdict, "VT community": -4,
-                    "VT malicious": m, "VT suspicious": s,
+                self.assertEqual(reputation.classify(response(m, s)), {
+                    "reputation": verdict, "Community score": -4,
+                    "Malicious engines": m, "Suspicious engines": s,
                 })
 
     def test_incomplete_reports(self):
         for stats in [None, {}, {"malicious": 0}, {"malicious": 0, "suspicious": 0},
                       {"malicious": "0", "suspicious": 0}, {"malicious": -1, "suspicious": 1}]:
             attrs = {"last_analysis_stats": stats, "reputation": 0}
-            report = vt.classify({"data": {"attributes": attrs}})
+            report = reputation.classify({"data": {"attributes": attrs}})
             self.assertEqual(report["reputation"], "Unknown")
-            self.assertEqual(report["VT community"], 0)
+            self.assertEqual(report["Community score"], 0)
 
     def test_skip_local_and_malformed_values(self):
         for mode, values in {
@@ -66,15 +66,15 @@ class TestVirusTotal(unittest.TestCase):
                 "domains": [{"domain": "GitHub.com."}, {}, {"domain": "github.com"}],
                 "hashes": [{"sha256": "A" * 64, "filename": "/bin/test"}],
             }
-            args = ["vt_script.py", "--output-dir", str(dest)]
+            args = ["reputation.py", "--output-dir", str(dest)]
             for mode, records in rows.items():
                 path = root / mode
                 path.write_text("".join(json.dumps(row) + "\n" for row in records))
                 args.extend([f"--{mode}", str(path)])
 
             self.open.side_effect = lambda *a, **kw: io.BytesIO(json.dumps(response(3)).encode())
-            with patch.object(sys, "argv", args), patch.dict(os.environ, {"VT_API_KEY": "test-key"}):
-                vt.main()
+            with patch.object(sys, "argv", args), patch.dict(os.environ, {"REPUTATION_API_KEY": "test-key"}):
+                reputation.main()
 
             paths = []
             for call in self.open.call_args_list:
@@ -91,16 +91,16 @@ class TestVirusTotal(unittest.TestCase):
                 actual = [json.loads(line) for line in (dest / mode).read_text().splitlines()]
                 self.assertEqual(len(actual), len(records))
                 for row, enriched in zip(records, actual):
-                    expected = vt.result("Suspicious", -4, 3, 0) if row else vt.result("Skipped")
+                    expected = reputation.result("Suspicious", -4, 3, 0) if row else reputation.result("Skipped")
                     self.assertEqual(enriched, {**row, **expected})
 
     def test_missing_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "ips"
             path.write_text('{"fd.sip":"8.8.8.8"}\n')
-            args = ["vt_script.py", "--output-dir", tmp, "--ips", str(path)]
-            with patch.object(sys, "argv", args), patch.dict(os.environ, {"VT_API_KEY": ""}):
-                vt.main()
+            args = ["reputation.py", "--output-dir", tmp, "--ips", str(path)]
+            with patch.object(sys, "argv", args), patch.dict(os.environ, {"REPUTATION_API_KEY": ""}):
+                reputation.main()
             self.open.assert_not_called()
             self.assertEqual(path.read_text(), '{"fd.sip":"8.8.8.8"}\n')
 
@@ -115,7 +115,7 @@ class TestVirusTotal(unittest.TestCase):
     def test_stop_on_auth_quota_or_outage_without_logging_secrets(self):
         errors = [HTTPError("", code, "test-key", {}, None) for code in (401, 403, 429, 503)]
         for error in [*errors, TimeoutError("test-key")]:
-            client = vt.VirusTotal("test-key")
+            client = reputation.ReputationClient("test-key")
             self.open.reset_mock()
             self.open.side_effect = error
             with redirect_stderr(io.StringIO()) as log:
@@ -125,9 +125,9 @@ class TestVirusTotal(unittest.TestCase):
             self.open.assert_called_once()
 
     def test_time_budget(self):
-        with patch.object(vt.time, "monotonic", return_value=self.client.deadline), redirect_stderr(io.StringIO()):
+        with patch.object(reputation.time, "monotonic", return_value=self.client.deadline), redirect_stderr(io.StringIO()):
             self.assertEqual(self.client.lookup("ips", "8.8.8.8")["reputation"], "Skipped")
         self.open.assert_not_called()
 
     def test_no_redirect(self):
-        self.assertIsNone(vt.NoRedirect().redirect_request(None, None, 302, "", {}, "https://other.test/"))
+        self.assertIsNone(reputation.NoRedirect().redirect_request(None, None, 302, "", {}, "https://other.test/"))

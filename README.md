@@ -82,17 +82,21 @@ and the matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml).
 Keep each Renovate comment directly above its version. Strato Core uses
 `X.Y.Z-rN` so Renovate can pick up packaging revisions and skip candidate builds.
 
-## VirusTotal reputation
+## Reputation checks
 
-Use the following settings on a trusted `/analyze` step to check outbound IPs
-and DNS names. Store the key as a GitHub Actions secret. Without a key, GBS
-makes no VirusTotal requests and leaves the report columns unchanged.
+GBS can check outbound IP addresses, DNS names and executable SHA-256 hashes
+against the VirusTotal database. This optional feature requires a
+[VirusTotal API key](https://docs.virustotal.com/reference/getting-started).
+Without a key, GBS skips lookups and leaves the report columns unchanged.
+
+Store the key as a GitHub Actions secret named `REPUTATION_API_KEY`. To check
+both IP addresses and DNS names, configure a trusted `/analyze` step as follows.
 
 ```yaml
 - uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
   with:
-    virustotal-api-key: ${{ secrets.VT_API_KEY }}
-    virustotal-dns: true
+    reputation-api-key: ${{ secrets.REPUTATION_API_KEY }}
+    reputation-dns: true
 ```
 
 **Check what you can disclose before enabling lookups.** VirusTotal warns that
@@ -101,7 +105,7 @@ Use a key [licensed for your workflow](https://docs.virustotal.com/reference/pub
 Keep secrets away from untrusted pull requests and captures.
 
 - GBS queries public IP addresses when `extract-connections` is enabled (default).
-- DNS lookups require both `virustotal-dns: true` and `extract-dns: true` (extraction
+- DNS lookups require both `reputation-dns: true` and `extract-dns: true` (extraction
   defaults to on). GBS skips single-label names and common local suffixes such as
   `.internal` and `.local`. Other names can still identify private systems.
   A DNS query alone does not establish that a connection succeeded.
@@ -109,10 +113,10 @@ Keep secrets away from untrusted pull requests and captures.
   It sends no file contents, filenames, process details or SCAP files to VirusTotal.
 
 Existing workflows can keep using the `VT_API_KEY` environment variable.
-The action input takes precedence and limits the key to the lookup step.
+The `reputation-api-key` input takes precedence and passes the key only to the lookup step.
 
-The report shows the community score separately from the malicious and
-suspicious engine counts. The `reputation` column uses the following rules.
+The report shows the VirusTotal community score separately from the number of
+engines that flagged an indicator as malicious or suspicious. The `reputation` column uses the following rules.
 
 | Verdict | Meaning |
 | --- | --- |

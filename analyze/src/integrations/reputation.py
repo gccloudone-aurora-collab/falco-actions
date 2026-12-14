@@ -1,4 +1,4 @@
-"""Add VirusTotal report data to copies of GBS evidence, without uploading files."""
+"""Add reputation data to copies of GBS evidence, without uploading files."""
 
 import argparse
 import ipaddress
@@ -58,9 +58,9 @@ def normalize(mode, value):
 def result(verdict, score=None, malicious=None, suspicious=None):
     return {
         "reputation": verdict,
-        "VT community": score,
-        "VT malicious": malicious,
-        "VT suspicious": suspicious,
+        "Community score": score,
+        "Malicious engines": malicious,
+        "Suspicious engines": suspicious,
     }
 
 
@@ -92,7 +92,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-class VirusTotal:
+class ReputationClient:
     def __init__(self, key):
         self.key = key
         self.opener = build_opener(NoRedirect())
@@ -102,7 +102,7 @@ class VirusTotal:
 
     def stop(self, reason):
         self.stopped = True
-        print(f"VirusTotal lookups stopped ({reason}). Remaining lookups skipped.", file=sys.stderr)
+        print(f"Reputation lookups stopped ({reason}). Remaining lookups skipped.", file=sys.stderr)
 
     def lookup(self, mode, value):
         target = normalize(mode, value)
@@ -161,10 +161,10 @@ def main():
     for mode in SOURCES:
         parser.add_argument(f"--{mode}", type=Path)
     args = vars(parser.parse_args())
-    key = os.environ.get("VT_API_KEY", "").strip()
+    key = os.environ.get("REPUTATION_API_KEY", "").strip()
     if key:
         sources = {mode: args[mode] for mode in SOURCES if args[mode] and args[mode].is_file()}
-        enrich(VirusTotal(key), sources, args["output_dir"])
+        enrich(ReputationClient(key), sources, args["output_dir"])
 
 
 if __name__ == "__main__":
