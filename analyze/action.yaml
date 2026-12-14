@@ -346,6 +346,13 @@ runs:
           echo '::warning::Reputation checks failed. Reporting original evidence.'
         fi
 
+    - name: Install uv for reporting
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: latest-known
+        require-checksums: true
+        enable-cache: false
+
     - name: Build summary
       shell: bash
       env:
@@ -355,6 +362,7 @@ runs:
         GITHUB_TOKEN: ${{ github.token }}
         REPUTATION_DIRECTORY: ${{ steps.reputation.outputs.directory }}
         ACTION_PATH: ${{ github.action_path }}
+        UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/gbs-analyze-venv
         EXTRACT_IPS: ${{ inputs.extract-connections }}
         EXTRACT_DNS: ${{ inputs.extract-dns }}
         EXTRACT_HASHES: ${{ inputs.extract-hashes }}
@@ -362,13 +370,18 @@ runs:
         OPENAI_USER_PROMPT: ${{ inputs.openai-user-prompt }}
       run: |
         # This step may use external API credentials; never enable shell tracing.
-        python3 -m pip install -r "$GITHUB_ACTION_PATH/../common/requirements.txt"
+        extras=()
+        if ${{ env.OPENAI_API_KEY != '' }}; then
+          extras+=(--extra openai)
+        fi
+        uv sync --locked --no-default-groups --python python3 --project "$ACTION_PATH/.." "${extras[@]}"
+        report_python="$UV_PROJECT_ENVIRONMENT/bin/python"
         echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
         # Detection events
         if [[ -s /tmp/detection_events.json ]]; then
           echo "Printing triggered rules in Job summary"
           echo "## Detection Events" >> /tmp/report_output.md
-          content=$(python3 "$GITHUB_ACTION_PATH/../common/events_to_md.py" /tmp/detection_events.json /tmp/steps.json)
+          content=$("$report_python" "$GITHUB_ACTION_PATH/../common/events_to_md.py" /tmp/detection_events.json /tmp/steps.json)
           echo "$content" >> /tmp/report_output.md
 
           if ${{ github.event_name == 'pull_request' }}; then
@@ -406,13 +419,13 @@ runs:
         # Processes
         if [[ -s /tmp/proc.txt ]]; then
           echo "## Processes" >> /tmp/report_output.md
-          python3 "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/proc.txt >> /tmp/report_output.md
+          "$report_python" "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/proc.txt >> /tmp/report_output.md
         fi
 
         # Written files
         if [[ -s /tmp/files_written.txt ]]; then
           echo "## Written Files" >> /tmp/report_output.md
-          python3 "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/files_written.txt >> /tmp/report_output.md
+          "$report_python" "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/files_written.txt >> /tmp/report_output.md
         fi
 
         # Prefer this run's enriched copies, keeping the raw evidence intact.
@@ -423,7 +436,7 @@ runs:
             file="$REPUTATION_DIRECTORY/$name"
           fi
           echo "## $title" >> /tmp/report_output.md
-          python3 "$ACTION_PATH/src/json_to_md.py" "$file" >> /tmp/report_output.md
+          "$report_python" "$ACTION_PATH/src/json_to_md.py" "$file" >> /tmp/report_output.md
           echo "" >> /tmp/report_output.md
         }
         report_evidence "$EXTRACT_IPS" "Contacted IPs" outbound.txt
@@ -432,7 +445,7 @@ runs:
         # Containers
         if [[ -s /tmp/containers.txt ]]; then
           echo "## Containers" >> /tmp/report_output.md
-          python3 "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/containers.txt >> /tmp/report_output.md
+          "$report_python" "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/containers.txt >> /tmp/report_output.md
         fi
 
         report_evidence "$EXTRACT_HASHES" "Executable Hashes" hashes.txt
@@ -444,13 +457,11 @@ runs:
         if ${{ env.OPENAI_API_KEY != '' }}; then
           echo "Creating Report Summary using OpenAI"
           echo "# Report Summary" >> /tmp/report_openai.md
-          echo "Installing python dependencies"
-          python3 -m pip install -r "$GITHUB_ACTION_PATH/src/integrations/openai/requirements.txt"
           echo "Calling OpenAI APIs for summary"
           if [[ -z "$OPENAI_USER_PROMPT" ]]; then
-            python3 "$GITHUB_ACTION_PATH/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" >> /tmp/report_openai.md
+            "$report_python" "$GITHUB_ACTION_PATH/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" >> /tmp/report_openai.md
           else
-            python3 "$GITHUB_ACTION_PATH/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" --user_input "$OPENAI_USER_PROMPT" >> /tmp/report_openai.md
+            "$report_python" "$GITHUB_ACTION_PATH/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" --user_input "$OPENAI_USER_PROMPT" >> /tmp/report_openai.md
           fi
           echo -e "\n" >> /tmp/report_openai.md
           cat /tmp/report_output.md >> /tmp/report_openai.md

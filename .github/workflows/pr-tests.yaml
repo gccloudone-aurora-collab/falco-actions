@@ -37,7 +37,17 @@ jobs:
           capture-version: ${{ steps.pins.outputs.capture }}
       - run: bash test/test-resolve-image.sh
       - run: bash -n common/extract_evidence.sh && bash -n common/resolve_image.sh
-      - run: python3 -m unittest discover -s test -p 'test_*.py'
+      - name: Install uv for Python tests
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
+      - name: Install locked Python dependencies
+        run: uv sync --locked --all-extras
+      - run: uv run --locked --all-extras python -m unittest discover -s test -p 'test_*.py'
+      - name: Check optional summary CLI imports
+        run: uv run --locked --all-extras python analyze/src/integrations/openai/create_summary.py --help
       - name: Stop recording
         id: recorded
         if: always() && steps.baseline.outcome == 'success'
