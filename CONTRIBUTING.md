@@ -34,7 +34,7 @@ Ruff handles Python linting, import sorting and formatting. Mypy checks function
 unannotated helpers. JSCPD flags duplicate blocks of at least 12 lines and 100 tokens to allow short
 repeated workflow settings. Keep any exceptions specific to the rule and explain why they apply.
 
-For policy changes, run the following with Mike Farah's yq v4, curl and Kubeconform. The helper
+For policy changes, run the following with Mike Farah's yq v4, cURL and Kubeconform. The helper
 extracts the TracingPolicy schema for the Tetragon release in `protect/action.yaml`. It writes a
 temporary schema under `.git` so it stays out of commits.
 

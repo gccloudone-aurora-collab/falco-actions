@@ -53,28 +53,28 @@ can alter the checkout.
 ## Build a profile from captures
 
 1. **Write down the job contract.** A certificate-check job may download one upstream file,
-   normalize it, and update two repository paths. Its PR job may stage those paths, create a branch,
-   and push. A push is a finding in the first job and can be routine in the second.
+    normalize it, and update two repository paths. Its PR job may stage those paths, create a branch,
+    and push. A push is a finding in the first job and can be routine in the second.
 2. **Collect representative runs.** Capture the no-change path, the update path, retries, and early
-   exits. Record skipped steps. Read the workflow revision that actually ran and compare the step
-   timeline with process, file, and network evidence. An unexpected tool in a successful capture
-   still needs an explanation.
+    exits. Record skipped steps. Read the workflow revision that actually ran and compare the step
+    timeline with process, file, and network evidence. An unexpected tool in a successful capture
+    still needs an explanation.
 3. **Choose the process scope.** The example requires a host process descended from `Runner.Worker`.
-   This avoids learning unrelated host services as job behavior. Container actions, service
-   containers, detached processes and jobs with missing ancestry need separate capture-backed
-   scopes. On self-hosted runners, adapt the workspace and credential paths too.
+    This avoids learning unrelated host services as job behavior. Container actions, service
+    containers, detached processes and jobs with missing ancestry need separate capture-backed
+    scopes. On self-hosted runners, adapt the workspace and credential paths too.
 4. **Keep stable boundaries and allow observed variation.** Fix the intended repository, upstream
-   name, port, destination path, or Git operation. Allow runner versions, branch run IDs, temp
-   suffixes, and artifact-service IPs to change. An executable connecting on port 443 tells you the
-   transport and peer address. To establish the service identity, correlate DNS and application
-   evidence.
+    name, port, destination path, or Git operation. Allow runner versions, branch run IDs, temp
+    suffixes, and artifact-service IPs to change. An executable connecting on port 443 tells you the
+    transport and peer address. To establish the service identity, correlate DNS and application
+    evidence.
 5. **Add the smallest exception supported by the evidence.** Pair a writer with its output path. Add
-   the observed parent or Git subcommand when path and executable alone are too broad. Scope each
-   exception to the relevant rule and job.
+    the observed parent or Git subcommand when path and executable alone are too broad. Scope each
+    exception to the relevant rule and job.
 6. **Keep reports useful to a reviewer.** Include the executable, parent, target file, and reader
-   PID where relevant. Avoid full command lines, environments, and file buffers in general-purpose
-   alerts. Assess capture access and retention separately because raw evidence can contain more data
-   than the alert.
+    PID where relevant. Avoid full command lines, environments, and file buffers in general-purpose
+    alerts. Assess capture access and retention separately because raw evidence can contain more data
+    than the alert.
 
 For example, if replay shows `/usr/bin/gnucp` writing exactly one refreshed certificate, edit the
 existing working-tree rule’s exception:

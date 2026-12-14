@@ -19,7 +19,8 @@ args=()
 IFS=, read -r -a requested_fields <<<"$fields"
 for field in "${requested_fields[@]}"; do
   [[ "$field" =~ ^%[a-zA-Z0-9_.]+$ ]] || {
-    echo 'Invalid output field' >&2; exit 1
+    echo 'Invalid output field' >&2
+    exit 1
   }
   args+=(-e "${field#%}")
 done
