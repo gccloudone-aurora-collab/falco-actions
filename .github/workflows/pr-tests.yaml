@@ -53,6 +53,69 @@ jobs:
           extract-hashes: true
           extract-written-files: true
 
+  # Use fixed public indicators on a fresh runner. Never pass the key to capture jobs.
+  reputation:
+    name: Live reputation checks
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.type == 'User') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    environment:
+      name: GBS
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare public test indicators
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir results
+          echo '{"fd.sip":"1.1.1.1"}' > ips.jsonl
+          echo '{"domain":"github.com"}' > domains.jsonl
+          sha256sum /dev/null | awk '{print $1}' | jq -Rc '{sha256: .}' > hashes.jsonl
+      - name: Query the reputation service
+        working-directory: ${{ runner.temp }}
+        env:
+          REPUTATION_API_KEY: ${{ secrets.REPUTATION_API_KEY }}
+        run: |
+          if [[ -z "${REPUTATION_API_KEY//[[:space:]]/}" ]]; then
+            echo '::error::Set REPUTATION_API_KEY in the GBS environment.'
+            exit 1
+          fi
+          python3 -I "$GITHUB_WORKSPACE/analyze/src/integrations/reputation.py" \
+            --ips ips.jsonl --domains domains.jsonl --hashes hashes.jsonl --output-dir results
+      - name: Verify live verdicts and engine counts
+        working-directory: ${{ runner.temp }}
+        run: |
+          {
+            echo '### Live reputation checks'
+            echo '| Indicator | Verdict | Community score | Malicious engines | Suspicious engines |'
+            echo '| --- | --- | ---: | ---: | ---: |'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for source in ips domains hashes; do
+            if ! jq -se --slurpfile original "$source.jsonl" '
+              def integer: type == "number" and . == floor;
+              length == 1 and (.[0] |
+                (. + $original[0] == .) and
+                (.reputation | IN("No detections", "Review", "Suspicious")) and
+                (."Community score" | integer) and
+                (."Malicious engines" | integer and . >= 0) and
+                (."Suspicious engines" | integer and . >= 0))
+            ' "results/$source.jsonl" > /dev/null; then
+              echo "::error::Missing or incomplete live reputation result for $source. Check the lookup logs and API quota."
+              exit 1
+            fi
+            jq -r --arg indicator "$(jq -r '.["fd.sip"] // .domain // "Empty file (SHA-256)"' "$source.jsonl")" \
+              '"| \($indicator) | \(.reputation) | \(."Community score") | \(."Malicious engines") | \(."Suspicious engines") |"' \
+              "results/$source.jsonl" >> "$GITHUB_STEP_SUMMARY"
+          done
+
   # Keep synthetic evidence separate from the released recorder's artifacts.
   capture-and-analyze:
     runs-on: ubuntu-latest

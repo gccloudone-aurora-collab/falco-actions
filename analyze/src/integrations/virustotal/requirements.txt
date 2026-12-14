@@ -1,2 +1,0 @@
-requests==2.33.0
-click==8.5.1
