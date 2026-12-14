@@ -133,6 +133,16 @@ alone never blocks a process or fails the job.
 
 ## Recording PR tests
 
+The **Live reputation checks** job uses the `GBS` environment's
+`REPUTATION_API_KEY` secret on a separate runner. It runs for human-authored
+PRs from branches in this repository and manual runs on `main`. Fork and bot
+PRs still run the offline reputation tests.
+
+The job queries only `1.1.1.1`, `github.com` and the SHA-256 of an empty file.
+Each result must include a verdict, a community score and engine counts.
+The job fails on missing credentials, unavailable results or exhausted quota.
+The regular `/analyze` step keeps its advisory behaviour.
+
 [PR Tests](./.github/workflows/pr-tests.yaml) uses GBS v1.0.0 to record the
 `static` job after checkout. Review `capture`, `hashes` and the static security
 report across several trusted runs before proposing Falco rules. Check rules
