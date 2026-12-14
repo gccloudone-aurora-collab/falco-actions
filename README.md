@@ -195,6 +195,63 @@ For multiple recordings in one workflow run, set the same `artifact-prefix` on `
 `integration-capture` and `integration-hashes`. Omitting the prefix preserves the v1.0.0 names. The
 prefix option requires a revision that includes this change.
 
+## Analyze a matrix in one job
+
+Give each worker a unique prefix on `/stop`. List the same prefixes on one `/analyze` step. The
+analyzer replays each recording separately and publishes one report with per-artifact counts. The
+`capture-count` output counts recordings and `detection-count` sums all events, including repeated
+matches. Matrix rows identify their source artifact because concurrent jobs can have overlapping
+step timestamps.
+
+```yaml
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [one, two, three]
+    steps:
+      - uses: gccloudone-aurora-collab/ghost-based-sensors/start@main
+        id: sensor
+        with:
+          mode: analyze
+      - name: Run workload
+        run: |
+          /usr/bin/touch /tmp/matrix-evidence
+          sleep 2
+      - uses: gccloudone-aurora-collab/ghost-based-sensors/stop@main
+        if: always() && steps.sensor.outcome == 'success'
+        with:
+          mode: analyze
+          artifact-prefix: worker-${{ matrix.worker }}-
+
+  analyze-matrix:
+    needs: record
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
+        id: analysis
+        with:
+          artifact-prefixes: |
+            worker-one-
+            worker-two-
+            worker-three-
+          extract-hashes: true
+```
+
+Use either `artifact-prefix` or `artifact-prefixes`. Each listed prefix must start with a letter or
+digit and contain only letters, digits, dots, underscores or hyphens. Duplicate prefixes, missing
+captures, missing requested hashes and replay failures fail analysis. All recordings use the same
+rules and configured replay image. Set `capture-image-ref` if the workers use a custom image. Pin
+all three actions to the same reviewed commit in production.
+
 ## Example workflows
 
 See [ghost-based-sensors-demo](https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo)

@@ -79,8 +79,12 @@ def main(file, correlation_file):
                 print(f"Error parsing correlation data: {e}", file=sys.stderr)
                 continue
 
+    # Overlapping jobs cannot be attributed by timestamp alone.
+    matrix = bool(lines and "capture" in json.loads(lines[0]))
+    column = "Capture" if matrix else "Step"
+
     # Append the Markdown table header
-    output.append("| Timestamp | Step | Rule | Output | Priority |")
+    output.append(f"| Timestamp | {column} | Rule | Output | Priority |")
     output.append("|-----------|------|------|--------|----------|")
 
     for line in lines:
@@ -96,7 +100,7 @@ def main(file, correlation_file):
         rule = obj["rule"]
         out = markdown_escape(obj["output"])
         priority = obj["priority"]
-        matching_steps = get_step_name(fired_at, timeline)
+        matching_steps = [obj["capture"]] if matrix else get_step_name(fired_at, timeline)
         if len(matching_steps) == 0:
             steps = "N/A"
         else:
