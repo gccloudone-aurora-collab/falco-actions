@@ -91,6 +91,41 @@ matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml). Keep each R
 directly above its version. Strato Core uses `X.Y.Z-rN` so Renovate can pick up packaging revisions
 and skip candidate builds.
 
+## Notify on detections
+
+After a successful replay, `/analyze` returns `detection-count` as a decimal string. Each Falco event
+counts once, including repeated matches of the same rule. A replay with no matches returns `0`.
+Reputation results and extracted evidence do not contribute to this count.
+
+After a job named `capture` uploads the default capture artifact with `/stop`, add these jobs to
+forward the count and run a mock notification only when analysis succeeds with detections.
+
+```yaml
+jobs:
+  # Keep your existing capture job here.
+  analyze:
+    needs: capture
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      detection-count: ${{ steps.analysis.outputs.detection-count }}
+    steps:
+      - uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
+        id: analysis
+
+  notify:
+    needs: analyze
+    if: ${{ fromJSON(needs.analyze.outputs.detection-count) > 0 }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Mock DevOps notification
+        env:
+          COUNT: ${{ needs.analyze.outputs.detection-count }}
+        run: echo "GBS detected $COUNT events in run $GITHUB_RUN_ID"
+```
+
 ## Reputation checks
 
 GBS can check outbound IP addresses, DNS names and executable SHA-256 hashes against the VirusTotal

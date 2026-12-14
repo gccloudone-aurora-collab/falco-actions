@@ -175,6 +175,7 @@ jobs:
           mode: analyze
           artifact-prefix: integration-
       - uses: ./analyze
+        id: analysis
         with:
           artifact-prefix: integration-
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
@@ -207,11 +208,19 @@ jobs:
             -e proc.exepath
 
       - name: Verify capture and report contents
+        env:
+          DETECTION_COUNT: ${{ steps.analysis.outputs.detection-count }}
         run: |
           set -euo pipefail
 
           test -s /tmp/capture.scap
           test -s /tmp/report_output.md
+
+          expected=0
+          if [[ -s /tmp/detection_events.json ]]; then
+            expected=$(jq -s 'length' /tmp/detection_events.json)
+          fi
+          test "$DETECTION_COUNT" = "$expected"
 
           jq -e '.capture_tool == "dumpcalls" and .capture_engine == "modern_bpf"' \
             /tmp/capture-metadata.json
