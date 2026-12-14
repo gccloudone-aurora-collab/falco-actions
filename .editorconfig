@@ -16,4 +16,6 @@ shell_variant = bash
 switch_case_indent = true
 
 [*.md]
+# Prettier aligns continuation lines with the text after each list marker.
+indent_size = unset
 trim_trailing_whitespace = false
