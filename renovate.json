@@ -11,7 +11,9 @@
   "minimumReleaseAge": "14 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "internalChecksFilter": "strict",
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "customManagers": [
     {
       "customType": "regex",
