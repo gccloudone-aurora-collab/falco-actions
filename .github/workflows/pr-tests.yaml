@@ -31,7 +31,7 @@ jobs:
           echo "detector=${DETECTOR_VERSION##*@}" >> "$GITHUB_OUTPUT"
       - name: Record static tests with released GBS
         id: baseline
-        uses: gccloudone-aurora-collab/ghost-based-sensors/start@f39420c58d767ec298f515f0c5a1e6d4290832c5 # v1.0.0
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
         with:
           mode: analyze
           capture-version: ${{ steps.pins.outputs.capture }}
@@ -41,12 +41,12 @@ jobs:
       - name: Stop recording
         id: recorded
         if: always() && steps.baseline.outcome == 'success'
-        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@f39420c58d767ec298f515f0c5a1e6d4290832c5 # v1.0.0
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
         with:
           mode: analyze
       - name: Report baseline activity
         if: "!cancelled() && steps.recorded.outcome == 'success'"
-        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@f39420c58d767ec298f515f0c5a1e6d4290832c5 # v1.0.0
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
         with:
           detector-version: ${{ steps.pins.outputs.detector }}
           capture-image-ref: ${{ steps.baseline.outputs.capture-image-ref }}
