@@ -1,7 +1,10 @@
+---
 on:
-    workflow_dispatch:
+  workflow_dispatch:
 
 name: Test Analyze Mode External Dependencies
+
+permissions: {}
 
 jobs:
   test-monitoring:
@@ -10,38 +13,34 @@ jobs:
       contents: read
       actions: read
     steps:
-    - name: Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-    - name: Start monitoring
-      uses: ./start
-      with:
-        mode: analyze
-        verbose: true
-        
-        # this is meant to trigger a rule, will be based on what the PR did
+      - name: Start monitoring
+        uses: ./start
+        with:
+          mode: analyze
+          verbose: true
 
-    - name: Test2
-      shell: bash
-      run: |
-                echo "Test2"
-                touch /tmp/pwd
-                #cat /home/runner/work/_temp/_runner_file_commands/save_state_*
-                
-    - name: DNS query
-      shell: bash
-      run: |
-              wget google.com
-              sleep 1
-              wget example.com
-              sleep 1
+      - name: Create a test file
+        run: touch /tmp/pwd
 
-    - name: Stop monitoring
-      if: always()
-      uses: ./stop
-      with:
-        mode: analyze
-        verbose: true
+      - name: DNS query
+        shell: bash
+        run: |
+          wget google.com
+          sleep 1
+          wget example.com
+          sleep 1
+
+      - name: Stop monitoring
+        if: always()
+        uses: ./stop
+        with:
+          mode: analyze
+          verbose: true
 
   analyze:
     runs-on: ubuntu-latest
@@ -50,13 +49,15 @@ jobs:
       contents: read
       actions: read
     steps:
-    - name: Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Analyze
-      uses: ./analyze
-      with:
-        openai-user-prompt: "Pls add remediation steps"
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        VT_API_KEY: ${{ secrets.VT_API_KEY }}
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Analyze
+        uses: ./analyze
+        with:
+          openai-user-prompt: 'Pls add remediation steps'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}

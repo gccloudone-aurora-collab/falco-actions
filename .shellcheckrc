@@ -1,0 +1,3 @@
+# Resolve sourced helpers relative to each script, including when run from CI.
+source-path=SCRIPTDIR
+external-sources=true

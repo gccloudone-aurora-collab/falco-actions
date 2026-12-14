@@ -1,0 +1,11 @@
+---
+rules:
+  # These tests exercise the checked-out actions and same-commit workflows.
+  # Keep local metadata checks in actionlint, which rejects $/ references.
+  self-repository:
+    ignore:
+      - pr-tests.yaml
+      - test-analyze-mode.yaml
+      - test-analyze-mode-config.yaml
+      - test-analyze-mode-report-customized.yaml
+      - test-external-dependencies.yaml

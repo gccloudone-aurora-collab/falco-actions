@@ -1,54 +1,17 @@
+---
+name: Test Analyze Mode Custom Report
+
 on:
   workflow_dispatch:
 
-name: Test Analyze Mode Custom Report
+permissions: {}
 
 jobs:
-  test-monitoring:
-    runs-on: ubuntu-latest
+  test:
     permissions:
       contents: read
       actions: read
-    steps:
-    - name: Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-    - name: Start monitoring
-      uses: ./start
-      with:
-        mode: analyze
-        verbose: true
-
-    - name: Overwrite Source Code
-      shell: bash
-      run: |
-        echo "pwned" > ${{ github.workspace }}/pwn.txt
-    
-    - name: Read Sensitive File
-      run: |
-        sleep 3
-        docker run --rm --privileged ubuntu cat /etc/shadow
-        sleep 3
-
-    - name: Stop monitoring
-      if: always()
-      uses: ./stop
-      with:
-        mode: analyze
-        verbose: true
-
-  analyze:
-    runs-on: ubuntu-latest
-    needs: test-monitoring
-    permissions:
-      contents: read
-      actions: read
-    steps:
-    - name: Checkout
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Analyze
-      uses: ./analyze
-      with:
-        extract-written-files: true
-        extract-hashes: true
-
+    uses: ./.github/workflows/test-analyze-mode.yaml
+    with:
+      quiet-report: true
+      custom-config: false

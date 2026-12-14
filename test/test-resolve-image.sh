@@ -17,7 +17,10 @@ done
   docker() {
     case "$1" in
       pull) [[ "$2" == "$expected_pull" ]] ;;
-      image) [[ "$expected_pull" != *@* ]] || return 1; printf '%s\n' "$repository@$digest" ;;
+      image)
+        [[ "$expected_pull" != *@* ]] || return 1
+        printf '%s\n' "$repository@$digest"
+        ;;
       *) return 1 ;;
     esac
   }

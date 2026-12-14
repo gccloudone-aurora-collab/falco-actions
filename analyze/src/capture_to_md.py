@@ -1,10 +1,11 @@
 import click
 
+
 @click.command()
-@click.argument('file_input', type=click.Path(exists=True))
+@click.argument("file_input", type=click.Path(exists=True))
 def main(file_input):
     # Open and read the file
-    with open(file_input, "r") as file:
+    with open(file_input) as file:
         lines = file.readlines()
 
     output = []
@@ -18,16 +19,16 @@ def main(file_input):
         # Split each line by spaces and handle cases with missing protocol
         columns = [col for col in line.split() if col]
         if len(columns) >= 3:
-            bytes_transferred, proto, connection = columns[0], columns[1], ' '.join(columns[2:])
+            bytes_transferred, proto, connection = columns[0], columns[1], " ".join(columns[2:])
         else:
-            bytes_transferred, proto, connection = columns[0], '<NA>', '<unknown>'
-        
+            bytes_transferred, proto, connection = columns[0], "<NA>", "<unknown>"
+
         # Print formatted Markdown row
         output.append(f"| {bytes_transferred:<9} | {proto:<5} | {connection:<48} | ")
 
-
     for line in output:
         print(line)
+
 
 if __name__ == "__main__":
     main()

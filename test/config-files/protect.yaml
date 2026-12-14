@@ -1,3 +1,4 @@
+---
 # A disposable file for the custom policy integration test.
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy
@@ -14,7 +15,7 @@ spec:
         - matchArgs:
             - index: 0
               operator: Equal
-              values: ["$GITHUB_WORKSPACE/protect-canary"]
+              values: ['$GITHUB_WORKSPACE/protect-canary']
           matchActions:
             - action: Override
               argError: -13

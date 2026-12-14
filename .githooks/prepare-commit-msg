@@ -15,6 +15,6 @@ fi
 
 signoff="Signed-off-by: $name <$email>"
 
-if ! grep -qi "^Signed-off-by:[[:space:]]*$name[[:space:]]*<$email>$" "$MSG_FILE"; then
-  printf "\n%s\n" "$signoff" >> "$MSG_FILE"
+if ! grep -Fqix -- "$signoff" "$MSG_FILE"; then
+  printf "\n%s\n" "$signoff" >>"$MSG_FILE"
 fi

@@ -10,11 +10,18 @@ const { docker, enforcementCounts, removeAgent, fail } = require('./agent.js');
 
 function resolveImage() {
   // Use the same registry resolution and digest pinning as /start and /analyze.
-  return execFileSync('bash', [
-    '-ec', 'source "$1"; ref=$(resolve_image "$2" "$3"); pin_image "$ref"', 'protect',
-    path.join(__dirname, '../common/resolve_image.sh'),
-    process.env['INPUT_ENFORCER-IMAGE'], process.env['INPUT_ENFORCER-VERSION']
-  ], { encoding: 'utf8', stdio: 'pipe', timeout: 180000 }).trim();
+  return execFileSync(
+    'bash',
+    [
+      '-ec',
+      'source "$1"; ref=$(resolve_image "$2" "$3"); pin_image "$ref"',
+      'protect',
+      path.join(__dirname, '../common/resolve_image.sh'),
+      process.env['INPUT_ENFORCER-IMAGE'],
+      process.env['INPUT_ENFORCER-VERSION'],
+    ],
+    { encoding: 'utf8', stdio: 'pipe', timeout: 180000 },
+  ).trim();
 }
 
 async function waitForPolicy(id, name) {
@@ -25,8 +32,12 @@ async function waitForPolicy(id, name) {
       return;
     } catch (error) {
       if (docker('inspect', '-f', '{{.State.Running}}', id) !== 'true' || Date.now() >= deadline) {
-        throw new Error('Enforcement failed to initialize. ' + error.message + '\n' +
-          docker('logs', '--tail', '12', id));
+        throw new Error(
+          'Enforcement failed to initialize. ' +
+            error.message +
+            '\n' +
+            docker('logs', '--tail', '12', id),
+        );
       }
       await sleep(1000);
     }
@@ -49,20 +60,37 @@ async function start() {
   try {
     // Bind a private snapshot, so subsequent edits to the checkout cannot change the policy.
     fs.writeFileSync(file, JSON.stringify(policy), { mode: 0o600 });
-    id = docker('create', '--privileged', '--pid=host', '--cgroupns=host', '--network=none',
-      '--label', 'ghost-based-sensors.protect=true',
-      '--mount', 'type=bind,src=' + btf + ',dst=/var/lib/tetragon/btf,readonly',
-      '--mount', 'type=bind,src=' + file + ',dst=/etc/tetragon/tetragon.tp.d/job.yaml,readonly',
-      image, '--bpf-dir=protect-' + randomUUID(), '--keep-sensors-on-exit=false',
-      '--enable-process-ns', '--disable-kprobe-multi');
+    id = docker(
+      'create',
+      '--privileged',
+      '--pid=host',
+      '--cgroupns=host',
+      '--network=none',
+      '--label',
+      'ghost-based-sensors.protect=true',
+      '--mount',
+      'type=bind,src=' + btf + ',dst=/var/lib/tetragon/btf,readonly',
+      '--mount',
+      'type=bind,src=' + file + ',dst=/etc/tetragon/tetragon.tp.d/job.yaml,readonly',
+      image,
+      '--bpf-dir=protect-' + randomUUID(),
+      '--keep-sensors-on-exit=false',
+      '--enable-process-ns',
+      '--disable-kprobe-multi',
+    );
 
     // Register this specific container for the post action before it can attach any probes.
     fs.appendFileSync(process.env.GITHUB_STATE, 'container=' + id + '\n');
     docker('start', id);
     await waitForPolicy(id, name);
-    fs.appendFileSync(process.env.GITHUB_STATE, 'policy=' + name + '\nfailOnEnforcement=' + failOnEnforcement + '\n');
-    fs.appendFileSync(process.env.GITHUB_OUTPUT,
-      'container-id=' + id + '\npolicy-name=' + name + '\nenforcer-image-ref=' + image + '\n');
+    fs.appendFileSync(
+      process.env.GITHUB_STATE,
+      'policy=' + name + '\nfailOnEnforcement=' + failOnEnforcement + '\n',
+    );
+    fs.appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      'container-id=' + id + '\npolicy-name=' + name + '\nenforcer-image-ref=' + image + '\n',
+    );
     console.log('Enforcing ' + name + ' with ' + image);
   } catch (error) {
     if (id) {

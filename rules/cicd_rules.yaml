@@ -1,3 +1,4 @@
+---
 - required_engine_version: 0.43.0
 
 # Scope captures to host processes in the GitHub Actions worker's process tree.
@@ -56,7 +57,7 @@
   exceptions:
     - name: expected_working_tree_writer
       fields: [proc.exepath, fd.name]
-      comps: ["=", "="]
+      comps: ['=', '=']
       values: []
   output: >
     Working tree file opened for writing (file=%fd.name exe=%proc.exepath parent=%proc.pname user=%user.name)
