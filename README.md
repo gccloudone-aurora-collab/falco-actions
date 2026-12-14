@@ -197,11 +197,11 @@ prefix option requires a revision that includes this change.
 
 ## Analyze a matrix in one job
 
-Give each worker a unique prefix on `/stop`. List the same prefixes on one `/analyze` step.
-The analyzer replays each recording separately and publishes one report with per-artifact
-counts. The `capture-count` output counts recordings and `detection-count` sums all events,
-including repeated matches. Matrix rows identify their source artifact because concurrent
-jobs can have overlapping step timestamps.
+Give each worker a unique prefix on `/stop`. List the same prefixes on one `/analyze` step. The
+analyzer replays each recording separately and publishes one report with per-artifact counts. The
+`capture-count` output counts recordings and `detection-count` sums all events, including repeated
+matches. Matrix rows identify their source artifact because concurrent jobs can have overlapping
+step timestamps.
 
 ```yaml
 permissions:
@@ -246,11 +246,11 @@ jobs:
           extract-hashes: true
 ```
 
-Use either `artifact-prefix` or `artifact-prefixes`. Each listed prefix must start with a
-letter or digit and contain only letters, digits, dots, underscores or hyphens. Duplicate
-prefixes, missing captures, missing requested hashes and replay failures fail analysis.
-All recordings use the same rules and configured replay image. Set `capture-image-ref` if
-the workers use a custom image. Pin all three actions to the same reviewed commit in production.
+Use either `artifact-prefix` or `artifact-prefixes`. Each listed prefix must start with a letter or
+digit and contain only letters, digits, dots, underscores or hyphens. Duplicate prefixes, missing
+captures, missing requested hashes and replay failures fail analysis. All recordings use the same
+rules and configured replay image. Set `capture-image-ref` if the workers use a custom image. Pin
+all three actions to the same reviewed commit in production.
 
 ## Example workflows
 

@@ -34,8 +34,10 @@ class EvidenceTests(unittest.TestCase):
         )
 
     def test_container_report_preserves_ids_and_merges_partial_metadata(self):
-        action = (ROOT / "analyze/action.yaml").read_text()
-        fields = action.split('CONTAINER_OUTPUT="', 1)[1].split('"', 1)[0]
+        replay = (ROOT / "analyze/src/replay.sh").read_text()
+        _, marker, value = replay.partition('CONTAINER_OUTPUT="')
+        self.assertTrue(marker, "Missing CONTAINER_OUTPUT in replay.sh")
+        fields = value.split('"', 1)[0]
         layers = [
             {},
             {"container.id": ["host"]},

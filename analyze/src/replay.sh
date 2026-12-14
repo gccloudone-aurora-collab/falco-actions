@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Replay one recording. The caller provides a separate directory for each artifact.
 set -euo pipefail
-source "$ACTION_PATH/../common/resolve_image.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../common/resolve_image.sh"
 
 # Resolve capture replay image
 validate_capture_log_level "$CAPTURE_LOG_LEVEL"
@@ -28,10 +28,16 @@ validate_detector_level "$DETECTOR_PRIORITY"
 if [[ "$FILTERS_CONFIG" == src/filters.config ]]; then
   FILTERS_CONFIG="$ACTION_PATH/$FILTERS_CONFIG"
 fi
-[[ -f "$FILTERS_CONFIG" && "$FILTERS_CONFIG" != *$'\n'* ]] || { echo '::error::Filters config not found or invalid'; exit 1; }
+[[ -f "$FILTERS_CONFIG" && "$FILTERS_CONFIG" != *$'\n'* ]] || {
+  echo '::error::Filters config not found or invalid'
+  exit 1
+}
 mounts=()
 if [[ -n "$CUSTOM_RULE_FILE" ]]; then
-  [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom detection rule file not found'; exit 1; }
+  [[ -f "$CUSTOM_RULE_FILE" ]] || {
+    echo '::error::Custom detection rule file not found'
+    exit 1
+  }
   mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
 fi
 if [[ "$DEFAULT_CI_CD_RULES" == true ]]; then
@@ -63,7 +69,7 @@ if [[ "$EXTRACT_CONNECTIONS" == true ]]; then
   "$GITHUB_ACTION_PATH/../common/extract_evidence.sh" filter "$RECORDING/capture.scap" "$OUTBOUND_FILTER $CUSTOM_FILTERS" "$OUTBOUND_OUTPUT" "$outbound_evidence"
   # Keep the fd.sip key consumed by the report and reputation checks.
   jq -c '{"fd.sip": (."fd.sip.v4" // ."fd.sip.v6")} + del(."fd.sip.v4", ."fd.sip.v6")' \
-    "$outbound_evidence" > "$RECORDING/outbound.txt"
+    "$outbound_evidence" >"$RECORDING/outbound.txt"
 fi
 
 # Extract written files
@@ -93,11 +99,11 @@ if [[ "$EXTRACT_DNS" == true ]]; then
   DNS_FILTER='evt.type in {"recvmsg", "read", "recv", "recvfrom"} and fd.rport == 53 and fd.l4proto == "udp"'
   DNS_OUTPUT="%evt.buffer"
   "$GITHUB_ACTION_PATH/../common/extract_evidence.sh" filter "$RECORDING/capture.scap" "$DNS_FILTER" "$DNS_OUTPUT" "$RECORDING/buffers.txt"
-  : > "$RECORDING/dns_extract_json.txt"
+  : >"$RECORDING/dns_extract_json.txt"
   if [[ ! -s "$RECORDING/buffers.txt" ]]; then
     echo "Warning: No contacted DNS domains found"
   else
-    python3 "$GITHUB_ACTION_PATH/../common/dns_domains.py" < "$RECORDING/buffers.txt" > "$RECORDING/dns_extract_json.txt"
+    python3 "$GITHUB_ACTION_PATH/../common/dns_domains.py" <"$RECORDING/buffers.txt" >"$RECORDING/dns_extract_json.txt"
   fi
 fi
 

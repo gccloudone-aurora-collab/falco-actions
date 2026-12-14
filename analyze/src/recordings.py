@@ -106,7 +106,14 @@ def main():
             return
 
         subprocess.run(
-            ["sudo", "rm", "-f", str(OUTPUT / EVENTS), "/tmp/report_output.md", "/tmp/recordings.md"],
+            [
+                "sudo",
+                "rm",
+                "-f",
+                str(OUTPUT / EVENTS),
+                "/tmp/report_output.md",
+                "/tmp/recordings.md",
+            ],
             check=True,
         )
         if os.environ["RECORDINGS"]:

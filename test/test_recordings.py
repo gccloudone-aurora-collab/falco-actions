@@ -56,8 +56,10 @@ class RecordingTests(unittest.TestCase):
         )
         for filename in ("proc.txt", "hashes.txt"):
             rows = (self.root / filename).read_text().splitlines()
-            self.assertEqual([json.loads(row)["capture"] for row in rows],
-                             [name + "capture" for name in self.names])
+            self.assertEqual(
+                [json.loads(row)["capture"] for row in rows],
+                [name + "capture" for name in self.names],
+            )
 
     @patch.object(recordings, "replay", side_effect=RuntimeError)
     def test_failed_replay(self, _replay):
