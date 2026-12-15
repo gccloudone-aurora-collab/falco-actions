@@ -1,152 +1,110 @@
-import importlib.util
+"""Evidence schema, deduplication, display and compatibility tests."""
+
 import json
+import os
 import struct
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from analyze.src import report
+from common import evidence
+from stop import legacy
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("dns_domains", ROOT / "common/dns_domains.py")
-if spec is None or spec.loader is None:
-    raise ImportError("Cannot load DNS parser")
-dns = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(dns)
 
 
 class EvidenceTests(unittest.TestCase):
-    def test_selected_fields_preserve_escaped_values_and_missing_fields(self):
-        values = {"proc.exepath": ['/tmp/a "quoted"\\file'], "user.name": ["runner"]}
-        result = subprocess.run(
-            [
-                "python3",
-                str(ROOT / "common/normalize_evidence.py"),
-                "%proc.exepath,%user.name,%fd.name",
-            ],
-            input=json.dumps([{"_source": {"layers": values}}]),
-            text=True,
-            capture_output=True,
-            check=True,
-        )
-        self.assertEqual(
-            json.loads(result.stdout),
-            {"proc.exepath": '/tmp/a "quoted"\\file', "user.name": "runner"},
-        )
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)
+        self.source = self.path / "evidence.jsonl"
 
-    def test_container_report_preserves_ids_and_merges_partial_metadata(self):
-        replay = (ROOT / "analyze/src/replay.sh").read_text()
-        _, marker, value = replay.partition('CONTAINER_OUTPUT="')
-        self.assertTrue(marker, "Missing CONTAINER_OUTPUT in replay.sh")
-        fields = value.split('"', 1)[0]
-        layers = [
-            {},
-            {"container.id": ["host"]},
-            {"container.id": ["abc"], "container.name": ["sensor"]},
-            {"container.id": "abc", "container.image.repository": ["example/image"]},
-            {"container.id": ["abc"], "container.name": ["<NA>"], "container.image.tag": []},
-            {"container.id": ["def"]},
+    def test_schema_and_completion_required(self):
+        for content in [
+            "",
+            "{}",
+            '{"schema":1}',
+            '{"schema":1}\n{"complete":1}',
+            '{"schema":1}\n{"complete":0}\n{}',
+            '{"schema":2}\n{"complete":0}',
+            '{"schema":1}\n{"unknown":{}}\n{"complete":1}',
+        ]:
+            self.source.write_text(content)
+            with self.assertRaises((ValueError, RuntimeError)):
+                list(evidence.observations(self.source))
+        self.source.write_text('{"schema":1}\n{"complete":0}')
+        self.assertEqual(list(evidence.observations(self.source)), [])
+
+    def test_filters_projection_and_deduplication(self):
+        rows = [
+            {"file": {"fd.name": "/tmp/test", "proc.exepath": "/usr/bin/dockerd"}},
+            {"file": {"fd.name": "/tmp/keep", "evt.buffer": "private-canary"}},
+            {"file": {"fd.name": "/tmp/keep"}},
+            {"process": {"proc.name": "journalctl"}},
+            {"process": {"proc.name": "bash", "proc.aname[1]": "runner"}},
+            {"container": {"container.id": "host"}},
+            {"container": {"container.id": "abc", "container.name": "build"}},
+            {
+                "container": {
+                    "container.id": "abc",
+                    "container.name": "<NA>",
+                    "container.image.tag": "v1",
+                }
+            },
+            {"connection": {"fd.sip": "127.0.0.1"}},
+            {"connection": {"fd.sip": "2606:4700:4700::1111", "fd.sport": 443}},
         ]
-        result = subprocess.run(
-            ["python3", str(ROOT / "common/normalize_evidence.py"), fields],
-            input=json.dumps([{"_source": {"layers": item}} for item in layers]),
-            text=True,
-            capture_output=True,
-            check=True,
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            evidence = Path(directory) / "containers.txt"
-            evidence.write_text(result.stdout)
-            report = subprocess.run(
-                ["python3", str(ROOT / "analyze/src/json_to_md.py"), str(evidence)],
-                text=True,
-                capture_output=True,
-                check=True,
-            )
+        with self.source.open("w") as stream:
+            for row in [{"schema": 1}, *rows, {"complete": len(rows)}]:
+                print(json.dumps(row), file=stream)
+        with patch.dict(os.environ, {flag: "true" for flag, _ in evidence.FILES.values()}):
+            evidence.prepare(self.path, ROOT / "test/config-files/filters_test.config")
+        files = (self.path / "files_written.txt").read_text()
+        self.assertEqual(json.loads(files)["fd.name"], "/tmp/keep")
+        self.assertNotIn("private-canary", files)
+        self.assertEqual(json.loads((self.path / "proc.txt").read_text())["proc.aname.1"], "runner")
+        container = json.loads((self.path / "containers.txt").read_text())
         self.assertEqual(
-            report.stdout.splitlines(),
-            [
-                "| container.id | container.name | container.image.repository | container.image.tag |",
-                "| --- | --- | --- | --- |",
-                "| abc | sensor | example/image | N/A |",
-                "| def | N/A | N/A | N/A |",
-            ],
+            container,
+            {"container.id": "abc", "container.name": "build", "container.image.tag": "v1"},
         )
+        self.assertEqual(json.loads((self.path / "outbound.txt").read_text())["fd.sport"], 443)
+        self.assertEqual((self.path / "dns_extract_json.txt").read_text(), "")
 
-    def test_missing_selected_fields_do_not_generate_empty_rows(self):
-        result = subprocess.run(
-            ["python3", str(ROOT / "common/normalize_evidence.py"), "%proc.name"],
-            input=json.dumps([{"_source": {"layers": {}}}]),
-            text=True,
-            capture_output=True,
-            check=True,
-        )
-        self.assertEqual(result.stdout, "")
+    def test_unsupported_filters_fail(self):
+        with self.assertRaises(ValueError):
+            evidence.predicate("process", 'proc.cmdline matches "secret"')
 
-    def test_empty_evidence_is_valid(self):
-        result = subprocess.run(
-            ["python3", str(ROOT / "common/normalize_evidence.py"), "%proc.exepath"],
-            input="[]",
-            text=True,
-            capture_output=True,
-            check=True,
-        )
-        self.assertEqual(result.stdout, "")
-
-    def test_malformed_evidence_fails(self):
-        result = subprocess.run(
-            ["python3", str(ROOT / "common/normalize_evidence.py"), "%proc.exepath"],
-            check=False,
-            input="diagnostic text",
-            text=True,
-            capture_output=True,
-        )
-        self.assertNotEqual(result.returncode, 0)
+    def test_legacy_one_event_can_feed_multiple_sections_without_buffers(self):
+        layers = {legacy.FILTERS[k].replace(".", "_"): ["✓"] for k in ("connection", "container")}
+        layers.update({"fd_sip_v4": ["1.1.1.1"], "container_id": ["abc"], "evt_buffer": ["canary"]})
+        results = list(legacy.convert(layers))
+        self.assertEqual(results[0]["connection"]["fd.sip"], "1.1.1.1")
+        self.assertEqual(results[1]["container"]["container.id"], "abc")
+        self.assertNotIn("canary", json.dumps(results))
 
     def test_dns_question_and_compressed_name(self):
         header = struct.pack("!6H", 123, 0x100, 2, 0, 0, 0)
         packet = header + b"\x07example\x03com\x00\x00\x01\x00\x01\xc0\x0c\x00\x01\x00\x01"
-        self.assertEqual(dns.question_names(packet), ["example.com", "example.com"])
+        self.assertEqual(legacy.question_names(packet), ["example.com", "example.com"])
         with self.assertRaises(ValueError):
-            dns.question_names(header + b"\xc0\x0c")
+            legacy.question_names(header + b"\xc0\x0c")
 
-    def test_replay_passes_filter_as_one_argument_and_propagates_failure(self):
-        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-            folder = Path(directory)
-            docker = folder / "docker"
-            docker.write_text("""#!/usr/bin/env python3
-import json, os, sys
-with open(os.environ['ARGS_FILE'], 'w') as f: json.dump(sys.argv[1:], f)
-if os.environ.get('FAIL_DOCKER'): sys.exit(1)
-print('[{"_source":{"layers":{"proc.name":["touch"]}}}]')
-""")
-            docker.chmod(0o755)
-            import os
-
-            env = dict(
-                os.environ,
-                PATH=f"{folder}:{os.environ['PATH']}",
-                CAPTURE_IMAGE_REF="sha256:" + "a" * 64,
-                ARGS_FILE=str(folder / "args.json"),
-            )
-            filter_text = 'proc.name == "touch" and not (proc.name == "$(false)")'
-            command = [
-                "bash",
-                str(ROOT / "common/extract_evidence.sh"),
-                "filter",
-                "/tmp/capture.scap",
-                filter_text,
-                "%proc.name",
-                str(folder / "output"),
-            ]
-            subprocess.run(command, env=env, check=True)
-            args = json.loads((folder / "args.json").read_text())
-            self.assertEqual(args[args.index("-Y") + 1], filter_text)
-            self.assertIn("--read-only", args)
-            self.assertEqual(json.loads((folder / "output").read_text()), {"proc.name": "touch"})
-            self.assertNotEqual(
-                subprocess.run(command, check=False, env=dict(env, FAIL_DOCKER="1")).returncode, 0
-            )
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_bounded_markdown_and_reputation(self):
+        row = {
+            "domain": "a|`\n![image](https://example.com)",
+            "reputation": "Review",
+            "Community score": -2,
+            "Malicious engines": 1,
+            "Suspicious engines": 0,
+        }
+        lines = report.section("DNS", ("domain", *report.REPUTATION), [row] * 2000, True)
+        text = "\n".join(lines)
+        self.assertIn("Reputation (Review): 2000", text)
+        self.assertIn("Showing 500 of 2000", text)
+        self.assertNotIn("a|`", text)
+        self.assertIn("`-2`", text)
+        self.assertLess(len(text.encode()), 115 * 1024)

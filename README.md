@@ -3,25 +3,20 @@
 [![License](https://img.shields.io/github/license/gccloudone-aurora-collab/ghost-based-sensors)](./LICENSE)
 [![PR Tests](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/pr-tests.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/pr-tests.yaml)
 
-Ghost-Based Sensors monitors GitHub Actions runners. In analyze mode, its job summary shows matched
-rules and counts of processes, files, containers and network activity.
+Ghost-Based Sensors monitors GitHub Actions runners. Run these actions in the same job.
 
-Use [`/start`](./start) and [`/stop`](./stop) around your workflow steps. In `live` mode,
-[Falco](https://github.com/falcosecurity/falco) evaluates rules as the job runs. In `analyze` mode,
-[Strato Core](https://github.com/gccloudone-aurora-collab/strato-core) captures system calls with
-eBPF for [`/analyze`](./analyze) to replay against [Falco rules](./rules/README.md).
+1. [`/start`](./start) starts [Strato Core](https://github.com/gccloudone-aurora-collab/strato-core)
+   to record system calls and collect evidence.
+2. Optionally add [`/protect`](./protect) after checkout to enforce a Tetragon policy during the
+   workload.
+3. [`/stop`](./stop) closes the recording and verifies the evidence stream.
+4. [`/analyze`](./analyze) runs one offline [Falco](https://github.com/falcosecurity/falco) replay,
+   writes the job summary and deletes the private files.
 
-Add [`/protect`](./protect) after checkout to enforce a Tetragon policy while the job runs. It works
-on its own or alongside `live` monitoring or `analyze` capture.
-
-```mermaid
-flowchart TD
-    A[Start Monitoring] --> P[Optional protection after checkout]
-    P --> B[Execute Workflow]
-    B --> C[Stop Monitoring]
-    C --> D[Analyze Captured Activity]
-    D --> E[Security Report]
-```
+With a capture-time evidence image, only Falco reads the completed SCAP. The current r6 digest
+predates [capture-time evidence](https://github.com/gccloudone-aurora-collab/strato-core/pull/14).
+For that digest only, `/stop` logs a notice and makes one local Strato pass for all evidence. Other
+images must provide a complete schema 1 stream. An interrupted stream fails the step.
 
 ## Block disallowed operations
 
@@ -47,8 +42,7 @@ automatically at the end of the job. By default, an intervention fails the job e
 handles the error.
 
 See the [protection guide](./protect/README.md) for custom Tetragon policies, runner requirements,
-coverage limits and how to keep Falco replay. Existing Falco rule files stay with `/start` and
-`/analyze`.
+coverage limits and how to keep Falco replay. Pass [Falco rules](./rules/README.md) to `/analyze`.
 
 ## Sensor image versions
 
@@ -61,29 +55,15 @@ You can override each version with a tag (`v1.8.0`), a digest (`sha256:…`), or
 values, the tag is informational. GBS resolves a tag alone at runtime. If you switch repositories,
 override the version too unless the mirror serves the same digest.
 
-| Container   | Version input      | Where to set it                              |
-| ----------- | ------------------ | -------------------------------------------- |
-| Falco       | `detector-version` | `start` in live mode or `analyze` for replay |
-| Strato Core | `capture-version`  | `start` in analyze mode                      |
-| Tetragon    | `enforcer-version` | `protect`                                    |
+| Container   | Version input      | Where to set it |
+| ----------- | ------------------ | --------------- |
+| Falco       | `detector-version` | `analyze`       |
+| Strato Core | `capture-version`  | `start`         |
+| Tetragon    | `enforcer-version` | `protect`       |
 
-For example, set a Falco tag on the live step or supply a digest from a repository variable on the
-protection step.
-
-```yaml
-- uses: gccloudone-aurora-collab/ghost-based-sensors/start@v1.0.0
-  with:
-    mode: live
-    detector-version: '0.45.2'
-
-- uses: gccloudone-aurora-collab/ghost-based-sensors/protect@v1.0.0
-  with:
-    enforcer-version: ${{ vars.TETRAGON_DIGEST }}
-```
-
-For capture, leave the image inputs on `stop` unset. If the `start` step has `id: sensor`, pass
-`capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}` to `analyze` in the same job.
-This immutable reference takes precedence over `capture-image` and `capture-version`.
+Set capture image overrides on `/start` only. To verify the exact digest during analysis, pass
+`capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}` to `/analyze`. The action rejects
+a mismatch.
 
 Renovate tracks the Falco and Strato Core tags and digests in [start](./start/action.yaml) and
 [analyze](./analyze/action.yaml), the Tetragon pin in [protect](./protect/action.yaml), and the
@@ -91,11 +71,11 @@ matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml). Keep each R
 directly above its version. Strato Core uses `X.Y.Z-rN` so Renovate can pick up packaging revisions
 and skip candidate builds.
 
-## Migrate to v2
+## Migrate to v3
 
-SCAP can contain credentials, environment variables and payload bytes. In v2, run all three actions
-in the **same job**, including every matrix worker and cleanup job. Pin all three to the same
-reviewed v2 commit in production. The example uses the repository checkout for local actions.
+SCAP can contain credentials, environment variables and payload bytes. Run all three actions in the
+**same job**, including every matrix worker and cleanup job. Pin all three to the same reviewed v3
+commit in production. The example uses the repository checkout for local actions.
 
 ```yaml
 permissions:
@@ -112,14 +92,10 @@ jobs:
           persist-credentials: false
       - uses: ./start
         id: sensor
-        with:
-          mode: analyze
       - run: git status --short
       - uses: ./stop
         id: stopped
         if: always() && steps.sensor.outcome == 'success'
-        with:
-          mode: analyze
       - uses: ./analyze
         id: analysis
         if: always() && steps.stopped.outcome == 'success'
@@ -132,17 +108,48 @@ For other repositories, replace the local action paths with
 commit. Use trusted actions and rule files. See the [matrix test](.github/workflows/pr-tests.yaml).
 
 - Remove `artifact-prefix`, `artifact-prefixes`, capture downloads and separate replay jobs. Replace
-  any v1 stop step too. It uploads before v2 analysis can intervene.
+  any v1 stop step too. It uploads before same-job analysis can intervene.
+- Remove `mode` from both steps. Falco live mode has been removed. Move `detector-*`,
+  `custom-rule-file` and `cicd-rules` from `/start` to `/analyze`. Use `/protect` for enforcement.
+- Remove image overrides from `/stop` and capture version, repository and log level from `/analyze`.
+  Remove the obsolete `extract-chisels` input.
 - Forward only counts to downstream jobs. `capture-count` is 1 on success. `detection-count`
   includes repeated matches. Check the job result before using the count. Missing output means
   analysis is incomplete. For matrices, summarize each worker separately to avoid overwriting
   identically named job outputs.
-- The summary lists up to 100 rule names and aggregate counts. Keep rule names public-safe. No
-  evidence ZIPs, full reports, PR comments or automatic OpenAI calls are produced. The
-  `openai-model` and `openai-user-prompt` inputs have been removed.
-- Set `reputation-api-key` explicitly to send selected public IPs and optional executable hashes to
-  VirusTotal. DNS submission also requires `reputation-dns: true`. Only aggregate verdicts appear in
-  the summary. Ambient `VT_API_KEY` no longer enables requests.
+
+### Job summary
+
+Detailed reports are enabled by default. Set `report-details: false` on `/analyze` to show rule
+names and counts only. Use that setting when executable paths, usernames, destinations, container
+metadata or file names could reveal sensitive information. Keep rule names safe to publish. GBS
+omits raw Falco messages, command lines, environment variables and packet buffers. Each table shows
+up to 500 rows within a 110 KiB row budget. Counts include rows omitted from the display.
+
+| Report                                                     | Input                   | Default |
+| ---------------------------------------------------------- | ----------------------- | ------- |
+| Matched rules, frequency, priority and first event         | Always included         | On      |
+| Public IPs, server ports and initiating processes          | `extract-connections`   | On      |
+| DNS questions seen in UDP responses                        | `extract-dns`           | On      |
+| Container IDs, names, repositories and tags when available | `extract-containers`    | On      |
+| Successful executions, parent processes and users          | `extract-processes`     | On      |
+| Files opened for writing and the responsible processes     | `extract-written-files` | Off     |
+| SHA-256 of executables still available at analysis time    | `extract-hashes`        | Off     |
+
+The extraction switches control reporting and enrichment. Capture-time evidence is collected before
+these switches are applied. A connection attempt does not establish successful transfer. Container
+metadata can arrive late and some IDs may have no image name.
+
+Use [filters-config](./analyze/src/filters.config) for report exclusions. The v3 filters operate on
+collected columns. The supported conditions are `field in {"a", "b"}`, `field == "value"` and
+`field matches "regex"` (Python regular expressions), joined with `and`. Use trusted configs.
+Unsupported display filters fail analysis. Filters leave the original SCAP and Falco rules
+unchanged.
+
+Set `reputation-api-key` explicitly to send selected public IPs and optional executable hashes to
+VirusTotal. DNS submission also requires `reputation-dns: true`. The detailed report shows verdicts,
+scores and engine counts. Disabling report details does not disable configured lookups. GBS does not
+upload artifacts, comment on PRs or invoke an AI service.
 
 ### Capture lifetime
 

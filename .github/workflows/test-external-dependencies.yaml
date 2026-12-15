@@ -21,7 +21,6 @@ jobs:
       - name: Start monitoring
         uses: ./start
         with:
-          mode: analyze
           verbose: true
 
       - name: Create a test file
@@ -40,7 +39,6 @@ jobs:
         id: stopped
         uses: ./stop
         with:
-          mode: analyze
           verbose: true
 
       - name: Analyze

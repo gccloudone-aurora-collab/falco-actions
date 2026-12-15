@@ -8,10 +8,10 @@ generate files for you to upload, and report deviations as warnings.
 | Stage                 | Give ChatGPT                                      | Get back                                                                          |
 | --------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------- |
 | 1. Collect a baseline | Working workflow YAML and repository context      | A full workflow that captures and analyzes each selected job                      |
-| 2. Generate rules     | Workflow, run URLs and reviewed summary counts    | One native Falco YAML rule file per job or distinct matrix profile                |
+| 2. Generate rules     | Workflow, run URLs and reviewed evidence          | One native Falco YAML rule file per job or distinct matrix profile                |
 | 3. Use the rules      | Working baseline workflow and reviewed rule files | A full operational workflow with each capture replayed against its matching rules |
 
-GBS v2 deletes raw captures after same-job replay. Share only reviewed summaries and expected
+GBS v3 deletes raw captures after same-job replay. Share only reviewed summaries and expected
 behavior. Never attach SCAP, capture archives or raw event logs.
 
 ## 1. Enhance a working workflow to collect baselines
@@ -29,8 +29,8 @@ Inputs
 Read the workflow and the Ghost-Based Sensors manifests start/action.yaml, stop/action.yaml, and analyze/action.yaml at the selected ref. Record the resolved commit. Preserve the workload, triggers, job IDs, dependencies, outputs, job conditions, existing action pins, and credential settings. Local replay needs no additional GitHub permissions. Identify any unsupported runner or job for which the workload steps live in a reusable workflow.
 
 For every selected job:
-1. Start capture before the first workload step, including checkout. Use gccloudone-aurora-collab/ghost-based-sensors/start@main with id: sensor and mode: analyze.
-2. Stop after the last workload step, including an artifact handoff, push, or PR creation. Use gccloudone-aurora-collab/ghost-based-sensors/stop@main with id: stop_sensor, mode: analyze, and if: ${{ always() && steps.sensor.outcome == 'success' }}.
+1. Start capture before the first workload step, including checkout. Use gccloudone-aurora-collab/ghost-based-sensors/start@main with id: sensor.
+2. Stop after the last workload step, including an artifact handoff, push, or PR creation. Use gccloudone-aurora-collab/ghost-based-sensors/stop@main with id: stop_sensor, and if: ${{ always() && steps.sensor.outcome == 'success' }}.
 3. Replay with gccloudone-aurora-collab/ghost-based-sensors/analyze@main and if: ${{ always() && steps.stop_sensor.outcome == 'success' }}. Pass capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}. Collect processes, connections, DNS, written files, and containers using the declared inputs. Use cicd-rules: false for discovery. Preserve the original workload failure status.
 4. Run analysis in each originating job, including each matrix worker. Summarize only sanitized counts across jobs. Never transfer captures.
 
@@ -47,7 +47,7 @@ Generate standalone native Falco syscall rules for the jobs in this GitHub Actio
 Inputs
 - Repository and baseline workflow: [paste or attach]
 - Run URLs, job IDs, attempts and matrix variants: [provide what is available]
-- For each job: [provide reviewed counts and intended operations]
+- For each job: [provide reviewed evidence and intended operations]
 - Ghost-Based Sensors repository: gccloudone-aurora-collab/ghost-based-sensors (ref: main)
 - Intended behavior and permitted variations: [describe, or infer from the workflow]
 - Optional known-good rules: [file or commit URL]

@@ -22,9 +22,7 @@ function scopePolicy(policy, pid, workspace) {
     typeof policy.metadata?.name !== 'string' ||
     !/^[a-z0-9][a-z0-9.-]*$/.test(policy.metadata.name)
   ) {
-    throw new Error(
-      'Expected one named Tetragon TracingPolicy. Use /start or /analyze for Falco rules.',
-    );
+    throw new Error('Expected one named Tetragon TracingPolicy. Use /analyze for Falco rules.');
   }
 
   // Only accept hook types for which we can scope every selector to this worker.

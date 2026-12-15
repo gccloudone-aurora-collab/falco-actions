@@ -36,9 +36,6 @@ done
   [[ $(resolve_capture_image "$expected_pull" ignored/repo ignored-tag) == "$expected_pull" ]]
 )
 
-validate_mode live
-validate_mode analyze
-expect_error 'mode must be live or analyze' validate_mode other
 validate_capture_log_level warning
 expect_error 'Invalid capture log level' validate_capture_log_level bogus
 validate_detector_level debug

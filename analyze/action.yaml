@@ -13,18 +13,8 @@ inputs:
   detector-priority:
     description: 'Minimum detection rule priority'
     default: 'debug'
-  capture-image:
-    description: 'Capture OCI repository (without tag or digest)'
-    default: 'ghcr.io/gccloudone-aurora-collab/strato-core'
-  capture-log-level:
-    description: 'Capture diagnostic log level'
-    default: 'warning'
-  capture-version:
-    description: 'Capture image tag, SHA256 digest, or tag@sha256:digest'
-    # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
-    default: '1.0.0-r6@sha256:7e6bddc74c7cf0ce8e50b81e1695589f2c4f66b92d5e8fd729f2e4c315367633'
   capture-image-ref:
-    description: 'Optional immutable image reference emitted by start; overrides image/version'
+    description: 'Optional digest reference to verify against the capture from start'
     default: ''
   cicd-rules:
     description: 'Load bundled CI/CD rules during replay'
@@ -58,10 +48,6 @@ inputs:
     description: 'Extract containers'
     default: 'true'
     required: false
-  extract-chisels:
-    description: 'Removed: Lua chisel extraction is unsupported; must remain false'
-    default: 'false'
-    required: false
   extract-hashes:
     description: 'Extract hashes'
     default: 'false'
@@ -70,6 +56,9 @@ inputs:
     description: 'Filter configuration file'
     default: 'src/filters.config'
     required: false
+  report-details:
+    description: 'Include selected metadata in the job summary. Disable for counts only.'
+    default: 'true'
   reputation-api-key:
     description: 'API key for external reputation checks on outbound IPs and extracted SHA-256 hashes'
     default: ''
@@ -96,10 +85,7 @@ runs:
       env:
         REPUTATION_API_KEY: ${{ inputs.reputation-api-key }}
         REPUTATION_DNS: ${{ inputs.reputation-dns }}
-        EXTRACT_CHISELS: ${{ inputs.extract-chisels }}
-        CAPTURE_IMAGE: ${{ inputs.capture-image }}
-        CAPTURE_VERSION: ${{ inputs.capture-version }}
-        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
+        REPORT_DETAILS: ${{ inputs.report-details }}
         REQUESTED_REF: ${{ inputs.capture-image-ref }}
         ACTION_PATH: ${{ github.action_path }}
         VERBOSE: ${{ inputs.verbose }}

@@ -33,7 +33,6 @@ jobs:
         id: sensor
         uses: ./start
         with:
-          mode: analyze
           config-file: ${{ inputs.custom-config && 'test/config-files/syscall_ignore_test.config' ||
             'src/syscall_ignore.config' }}
           verbose: true
@@ -55,14 +54,13 @@ jobs:
         id: stopped
         uses: ./stop
         with:
-          mode: analyze
           verbose: true
 
       - name: Analyze
         if: always() && steps.stopped.outcome == 'success'
         uses: ./analyze
         with:
-          verbose: ${{ !inputs.quiet-report }}
+          report-details: ${{ !inputs.quiet-report }}
           cicd-rules: ${{ !inputs.custom-config }}
           custom-rule-file: ${{ inputs.custom-config && 'rules/cicd_rules.yaml' || '' }}
           filters-config: ${{ inputs.custom-config && 'test/config-files/filters_test.config' ||

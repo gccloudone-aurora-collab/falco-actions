@@ -34,16 +34,6 @@ pin_image() {
   printf '%s\n' "$digest_ref"
 }
 
-validate_mode() {
-  case "$1" in
-    live | analyze) ;;
-    *)
-      echo '::error::mode must be live or analyze' >&2
-      return 1
-      ;;
-  esac
-}
-
 # Strato and dumpcalls use Wireshark diagnostic levels, sent to stderr.
 validate_capture_log_level() {
   case "$1" in
