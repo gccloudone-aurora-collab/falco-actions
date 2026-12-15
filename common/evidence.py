@@ -5,7 +5,9 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 PROCESS = ("proc.name", "proc.exepath", "user.name")
@@ -113,14 +115,88 @@ def project(kind, source):
         if not address.is_global or address.is_multicast:
             return None
         row["fd.sip"] = str(address)
-    if kind == "container" and row["container.id"] in (None, "host"):
-        return None
+    if kind == "container":
+        identifier = row["container.id"]
+        if not isinstance(identifier, str) or identifier == "host" or identifier.endswith(".slice"):
+            return None
     if kind == "dns":
         domain = row["domain"]
         if not domain or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,253}", domain):
             return None
         row["domain"] = domain.lower()
     return row if any(row.values()) else None
+
+
+def docker_rows(*args):
+    """Request only ID, name and image. Docker history may be unavailable."""
+    try:
+        result = subprocess.run(
+            ["docker", *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return
+    for line in result.stdout.splitlines():
+        fields = line.split("\t")
+        if len(fields) == 3 and re.fullmatch(r"[0-9a-f]{64}", fields[0]):
+            yield fields
+
+
+def image_fields(image):
+    # A registry port is not a tag. Digest-only references have no known tag.
+    ref = image.partition("@")[0]
+    if not ref or ref.startswith("sha256:") or re.fullmatch(r"[0-9a-f]{64}", ref):
+        return {}
+    if ":" in ref.rsplit("/", 1)[-1]:
+        repository, tag = ref.rsplit(":", 1)
+        return {"container.image.repository": repository, "container.image.tag": tag}
+    return {"container.image.repository": ref}
+
+
+def enrich_containers(containers):
+    """Join Docker metadata only to IDs already observed by Strato."""
+    missing = {
+        key: row
+        for key, row in containers.items()
+        if re.fullmatch(r"[0-9a-f]{12}(?:[0-9a-f]{52})?", key)
+        and len(row) < len(FIELDS["container"])
+    }
+    if not missing:
+        return
+    # Prefer current names. Removed (--rm) containers survive only in the
+    # daemon's bounded event history. Always give events an end time.
+    sources = (
+        ("ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}"),
+        (
+            "events",
+            "--since",
+            "0",
+            "--until",
+            f"{time.time():.6f}",
+            "--filter",
+            "type=container",
+            "--filter",
+            "event=start",
+            "--format",
+            "{{.Actor.ID}}\t{{.Actor.Attributes.name}}\t{{.Actor.Attributes.image}}",
+        ),
+    )
+    for args in sources:
+        for identifier, name, image in docker_rows(*args):
+            row = missing.get(identifier) or missing.get(identifier[:12])
+            if row is None:
+                continue
+            if name and name != "<no value>":
+                row.setdefault("container.name", name)
+            if image != "<no value>":
+                for field, value in image_fields(image).items():
+                    row.setdefault(field, value)
+        if all(len(row) == len(FIELDS["container"]) for row in missing.values()):
+            break
 
 
 def prepare(directory, config):
@@ -145,6 +221,8 @@ def prepare(directory, config):
                 current.update({key: value for key, value in row.items() if value})
             else:
                 db.execute("INSERT OR IGNORE INTO evidence VALUES (?, ?)", (kind, json.dumps(row)))
+        if os.getenv("REPORT_DETAILS", "true") == "true":
+            enrich_containers(containers)
         for row in containers.values():
             db.execute("INSERT INTO evidence VALUES ('container', ?)", (json.dumps(row),))
         for kind in enabled:
