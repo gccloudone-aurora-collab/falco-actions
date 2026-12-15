@@ -1,0 +1,120 @@
+---
+name: Issue Tracking
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: issue-tracking-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  issue-tracking:
+    name: Issue Tracking
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Validate issue references
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          # Read metadata as data; never execute PR code or interpolate its text.
+          def references(body, repository):
+              body = re.sub(r"<!--.*?(?:-->|$)", "", body, flags=re.S)
+              result = set()
+              fence = None
+              for line in body.splitlines():
+                  marker = re.match(r"^ {0,3}(" + "\x60" + r"{3,}|~{3,})", line)
+                  if marker:
+                      current = marker.group(1)
+                      if fence is None:
+                          fence = current
+                      elif current[0] == fence[0] and len(current) >= len(fence):
+                          fence = None
+                      continue
+                  if fence:
+                      continue
+                  match = re.fullmatch(
+                      r"(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?|refs)"
+                      r"[ \t]+(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?"
+                      r"#([1-9][0-9]*)[ \t]*",
+                      line,
+                      flags=re.I,
+                  )
+                  if match:
+                      result.add(((match[1] or repository).lower(), match[2]))
+              return result
+
+          def exempt(pr, repository):
+              if (pr["head"].get("repo") or {}).get("full_name") != repository:
+                  return False
+              login = pr["user"]["login"]
+              ref = pr["head"]["ref"]
+              return (
+                  (login == "renovate[bot]" and ref.startswith("renovate/"))
+                  or (
+                      login == "github-actions[bot]"
+                      and ref == "release-please--branches--main"
+                  )
+              )
+
+          def api(path):
+              return json.loads(
+                  subprocess.check_output(["gh", "api", path], text=True)
+              )
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
+              number = int(json.load(stream)["pull_request"]["number"])
+
+          # Parser regression checks run on every invocation.
+          assert references("Closes #123\nRefs owner/repo#4", "owner/repo") == {
+              ("owner/repo", "123"), ("owner/repo", "4")
+          }
+          assert not references(
+              "text #123\n<!-- Closes #4 -->\n~~~\nCloses #5\n~~~",
+              repository,
+          )
+          assert not references("Fixes #0\nCloses #1 trailing text", repository)
+
+          pr = api(f"repos/{repository}/pulls/{number}")
+          if exempt(pr, repository):
+              print("Recognized automated maintenance PR: exempt.")
+              raise SystemExit(0)
+
+          refs = references(pr.get("body") or "", repository)
+          if not refs:
+              raise SystemExit(
+                  "Add a standalone 'Closes #123' or 'Refs #123' line "
+                  "to the PR description."
+              )
+
+          allowed = {
+              repository.lower(),
+              "gccloudone-aurora-collab/ghost-based-sensors",
+              "gccloudone-aurora-collab/strato-core",
+          }
+          for repo, issue_number in sorted(refs):
+              if repo not in allowed:
+                  raise SystemExit("Issue reference is outside the supported repositories.")
+              try:
+                  issue = api(f"repos/{repo}/issues/{issue_number}")
+              except (subprocess.CalledProcessError, ValueError):
+                  raise SystemExit(f"Cannot verify issue {repo}#{issue_number}.")
+              if "pull_request" in issue:
+                  raise SystemExit(f"{repo}#{issue_number} is a PR, not an issue.")
+              print(f"Verified issue {repo}#{issue_number}.")
+          PY
