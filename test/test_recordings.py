@@ -162,6 +162,14 @@ fi
         self.assertNotEqual(self.stop(STATUS="137").returncode, 0)
         self.assertFalse(self.recording.exists())
 
+    def test_empty_evidence_fails_without_reopening_scap(self):
+        self.evidence.write_bytes(b"")
+        stopped = self.stop()
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertIn("Incomplete capture evidence", stopped.stdout)
+        self.assertFalse(self.recording.exists())
+        self.assertNotIn("capture.scap", (self.root / "calls").read_text())
+
     def test_truncated_evidence_cannot_trigger_a_second_pass(self):
         self.evidence.write_text('{"schema":1}\n')
         self.assertNotEqual(self.stop().returncode, 0)

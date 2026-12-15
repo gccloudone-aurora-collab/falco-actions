@@ -11,7 +11,7 @@ permissions:
 
 env:
   # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
-  CAPTURE_VERSION: '1.0.0-r6@sha256:7e6bddc74c7cf0ce8e50b81e1695589f2c4f66b92d5e8fd729f2e4c315367633'
+  CAPTURE_VERSION: '1.0.0-r7@sha256:105c2fcc61aec047ab26245fdfdc56221598464d600883697175fbaaf90de60f'
   # renovate: datasource=docker depName=falcosecurity/falco
   DETECTOR_VERSION: '0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e'
 

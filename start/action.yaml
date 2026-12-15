@@ -16,7 +16,7 @@ inputs:
   capture-version:
     description: 'Capture image tag, SHA256 digest, or tag@sha256:digest'
     # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
-    default: '1.0.0-r6@sha256:7e6bddc74c7cf0ce8e50b81e1695589f2c4f66b92d5e8fd729f2e4c315367633'
+    default: '1.0.0-r7@sha256:105c2fcc61aec047ab26245fdfdc56221598464d600883697175fbaaf90de60f'
   config-file:
     description: 'JSON file listing syscalls to ignore during capture'
     required: false

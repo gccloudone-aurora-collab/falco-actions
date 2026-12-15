@@ -13,10 +13,10 @@ Ghost-Based Sensors monitors GitHub Actions runners. Run these actions in the sa
 4. [`/analyze`](./analyze) runs one offline [Falco](https://github.com/falcosecurity/falco) replay,
    writes the job summary and deletes the private files.
 
-With a capture-time evidence image, only Falco reads the completed SCAP. The current r6 digest
-predates [capture-time evidence](https://github.com/gccloudone-aurora-collab/strato-core/pull/14).
-For that digest only, `/stop` logs a notice and makes one local Strato pass for all evidence. Other
-images must provide a complete schema 1 stream. An interrupted stream fails the step.
+Only Falco reads the completed SCAP. Strato Core collects evidence while writing the capture. If you
+override the image, use Strato Core `1.0.0-r7` or a compatible image that writes a complete
+[schema 1 evidence stream](https://github.com/gccloudone-aurora-collab/strato-core/pull/14). If the
+stream is missing or incomplete, `/stop` fails and deletes the recording.
 
 ## Block disallowed operations
 

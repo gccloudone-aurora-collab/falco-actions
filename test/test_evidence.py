@@ -1,8 +1,7 @@
-"""Evidence schema, deduplication, display and compatibility tests."""
+"""Evidence schema, deduplication and display tests."""
 
 import json
 import os
-import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +9,6 @@ from unittest.mock import patch
 
 from analyze.src import report
 from common import evidence
-from stop import legacy
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -77,21 +75,6 @@ class EvidenceTests(unittest.TestCase):
     def test_unsupported_filters_fail(self):
         with self.assertRaises(ValueError):
             evidence.predicate("process", 'proc.cmdline matches "secret"')
-
-    def test_legacy_one_event_can_feed_multiple_sections_without_buffers(self):
-        layers = {legacy.FILTERS[k].replace(".", "_"): ["✓"] for k in ("connection", "container")}
-        layers.update({"fd_sip_v4": ["1.1.1.1"], "container_id": ["abc"], "evt_buffer": ["canary"]})
-        results = list(legacy.convert(layers))
-        self.assertEqual(results[0]["connection"]["fd.sip"], "1.1.1.1")
-        self.assertEqual(results[1]["container"]["container.id"], "abc")
-        self.assertNotIn("canary", json.dumps(results))
-
-    def test_dns_question_and_compressed_name(self):
-        header = struct.pack("!6H", 123, 0x100, 2, 0, 0, 0)
-        packet = header + b"\x07example\x03com\x00\x00\x01\x00\x01\xc0\x0c\x00\x01\x00\x01"
-        self.assertEqual(legacy.question_names(packet), ["example.com", "example.com"])
-        with self.assertRaises(ValueError):
-            legacy.question_names(header + b"\xc0\x0c")
 
     def test_bounded_markdown_and_reputation(self):
         row = {
