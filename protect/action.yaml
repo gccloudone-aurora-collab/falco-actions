@@ -3,7 +3,10 @@ name: 'Ghost-Based Sensors - Protect'
 description: Enforce a job-scoped Tetragon policy for the remaining steps on a Linux runner
 inputs:
   policy-file:
-    description: Path to one trusted kprobe TracingPolicy in the workspace. Defaults to the bundled CI policy.
+    description: Workspace path or direct HTTPS URL to a trusted kprobe TracingPolicy. Defaults to the bundled CI policy.
+    default: ''
+  policy-sha256:
+    description: Optional SHA-256 of the remote policy file (64 hexadecimal characters)
     default: ''
   enforcer-image:
     description: Enforcement OCI repository without tag or digest

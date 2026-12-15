@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { scopePolicy } = require('../protect/policy.js');
+const { downloadPolicy, loadPolicy, scopePolicy } = require('../protect/policy.js');
 const agent = require('../protect/agent.js');
 const { checkPolicy } = agent;
 const { stop } = require('../protect/stop.js');
@@ -101,4 +101,42 @@ test('cleanup catches handled denials and always removes only its own agent', (t
   stop({ ...env, STATE_removed: 'true' });
   stop({});
   assert.deepEqual(removed, ['our-agent', 'our-agent', 'our-agent', 'interrupted']);
+});
+
+const remote = 'https://example.org/policy.yaml';
+
+test('download raw policy bytes with optional integrity verification', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.href, remote);
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit');
+    return new Response('abc');
+  });
+  const hash = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+  assert.equal((await downloadPolicy(remote, hash)).toString(), 'abc');
+  assert.equal((await downloadPolicy(remote)).toString(), 'abc');
+  await assert.rejects(downloadPolicy(remote, '0'.repeat(64)), /does not match/);
+});
+
+test('reject unsafe sources and invalid pins before fetching', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail());
+  process.env.GITHUB_WORKSPACE ??= process.cwd();
+  for (const url of ['http://example.org', 'file:///tmp/a', 'https://user@example.org']) {
+    await assert.rejects(loadPolicy(url), /direct HTTPS/);
+  }
+  await assert.rejects(loadPolicy(remote, 'abc'), /64 hexadecimal/);
+  await assert.rejects(loadPolicy('local.yaml', '0'.repeat(64)), /requires a remote/);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('fail closed on download errors without disclosing the URL', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('private-url');
+  });
+  const failed = /^Error: Policy download failed\.[^:]*$/;
+  await assert.rejects(downloadPolicy(remote), failed);
+  mock.mock.mockImplementation(async () => new Response('', { status: 404 }));
+  await assert.rejects(downloadPolicy(remote), failed);
+  mock.mock.mockImplementation(async () => new Response(Buffer.alloc(1024 * 1024 + 1)));
+  await assert.rejects(downloadPolicy(remote), failed);
 });

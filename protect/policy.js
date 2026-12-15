@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -80,16 +81,63 @@ function scopePolicy(policy, pid, workspace) {
   return policy;
 }
 
-function loadPolicy(file) {
+async function downloadPolicy(file, digest) {
+  const url = URL.parse(file);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.hash) {
+    throw new Error('Use a direct HTTPS policy URL without credentials or fragments.');
+  }
+  if (digest && !/^[a-f0-9]{64}$/i.test(digest)) {
+    throw new Error('policy-sha256 must contain 64 hexadecimal characters.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  const chunks = [];
+  let size = 0;
+  try {
+    const response = await fetch(url, {
+      redirect: 'error',
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+    if (response.status !== 200) throw new Error('Unexpected status');
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 1024 * 1024) throw new Error('Oversized policy');
+      chunks.push(chunk);
+    }
+  } catch {
+    // Transport errors can include private URLs or query strings.
+    throw new Error('Policy download failed. Require HTTP 200, 15s maximum and at most 1 MiB.');
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+
+  const data = Buffer.concat(chunks);
+  if (digest && createHash('sha256').update(data).digest('hex') !== digest.toLowerCase()) {
+    throw new Error('Downloaded policy does not match policy-sha256.');
+  }
+  return data;
+}
+
+async function loadPolicy(file, digest) {
   const workspace = fs.realpathSync(process.env.GITHUB_WORKSPACE);
   let source = path.join(__dirname, 'policy.yaml');
-  if (file) {
+  let input;
+  if (file && /^[a-z][a-z0-9+.-]*:/i.test(file)) {
+    input = await downloadPolicy(file, digest);
+    source = '-';
+  } else if (digest) {
+    throw new Error('policy-sha256 requires a remote policy URL.');
+  } else if (file) {
     source = fs.realpathSync(path.resolve(workspace, file));
     if (!source.startsWith(workspace + '/') || !fs.statSync(source).isFile()) {
       throw new Error('policy-file must resolve to a regular file under GITHUB_WORKSPACE.');
     }
   }
   const json = execFileSync('yq', ['eval', '-o=json', '.', source], {
+    input,
     encoding: 'utf8',
     stdio: 'pipe',
   });
@@ -97,4 +145,4 @@ function loadPolicy(file) {
   return scopePolicy(JSON.parse(json), workerPid(), workspace);
 }
 
-module.exports = { loadPolicy, scopePolicy };
+module.exports = { downloadPolicy, loadPolicy, scopePolicy };
