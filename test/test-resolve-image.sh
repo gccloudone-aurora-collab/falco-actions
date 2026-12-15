@@ -5,6 +5,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/expect-error.sh"
 
 digest="sha256:$(printf '%064d' 0)"
 [[ $(resolve_image ghcr.io/org/image latest) == ghcr.io/org/image:latest ]]
+[[ $(configured_image_tag "v1.8.0@$digest") == v1.8.0 ]]
+[[ $(configured_image_tag v1.8.0) == v1.8.0 ]]
+[[ -z $(configured_image_tag "$digest") ]]
 [[ $(resolve_image registry.example:5000/org/image "$digest") == "registry.example:5000/org/image@$digest" ]]
 expect_error 'Invalid image tag or SHA256 digest' resolve_image ghcr.io/org/image sha256:bad
 expect_error 'Expected an image repository without a tag or digest: ghcr.io/org/image:latest' resolve_image ghcr.io/org/image:latest latest

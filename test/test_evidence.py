@@ -88,8 +88,8 @@ class EvidenceTests(unittest.TestCase):
         (self.path / "started").touch()
         (self.path / "ready").touch()
         events = [
-            ("f" * 64, "unrelated", "private-canary:v1"),
-            (identifier.ljust(64, "0"), "build", "registry:5000/org/app:v3@sha256:abc"),
+            ("f" * 64, "unrelated", "private-canary:v1", ""),
+            (identifier.ljust(64, "0"), "build", "registry:5000/org/app@sha256:" + "a" * 64, "v3"),
         ]
         with (
             patch.dict(os.environ, {"EXTRACT_CONTAINERS": "true"}, clear=True),
@@ -98,23 +98,30 @@ class EvidenceTests(unittest.TestCase):
             evidence.prepare(self.path, ROOT / "test/config-files/filters_test.config")
         text, _ = self.render_detections([], EXTRACT_CONTAINERS="true")
         self.assertIn("Containers: 1", text)
-        self.assertIn("| `25d9b3d8feef` | `build` | `registry:5000/org/app` | `v3` |", text)
+        self.assertIn(
+            "| `25d9b3d8feef` | `build` | `registry:5000/org/app` | `v3` | `sha256:"
+            + "a" * 64
+            + "` |",
+            text,
+        )
         self.assertNotIn("system.slice", text)
         self.assertNotIn("private-canary", text)
 
     def test_docker_only_fills_missing_fields(self):
         identifier = "a" * 64
         row = {"container.id": identifier, "container.name": "original"}
-        with patch.object(evidence, "docker_metadata", return_value=[(identifier, "new", "app:v2")]):
+        with patch.object(
+            evidence, "docker_metadata", return_value=[(identifier, "new", "app:v2", "")]
+        ):
             evidence.enrich_containers(self.path, {identifier: row})
         self.assertEqual(row["container.name"], "original")
         self.assertEqual(row["container.image.repository"], "app")
         self.assertEqual(row["container.image.tag"], "v2")
         self.assertEqual(
             evidence.image_parts("registry:5000/org/app@sha256:abc"),
-            ("registry:5000/org/app", ""),
+            ("registry:5000/org/app", "", ""),
         )
-        self.assertEqual(evidence.image_parts("sha256:abc"), ("", ""))
+        self.assertEqual(evidence.image_parts("sha256:abc"), ("", "", ""))
 
     def test_docker_unavailable_keeps_observed_id(self):
         identifier = "b" * 12
@@ -262,12 +269,12 @@ class EvidenceTests(unittest.TestCase):
         active = "b" * 64
         rows = {removed: {"container.name": "captured"}, active: {}}
         events = [
-            ["a" * 64, "old", "registry:5000/org/tool:v2@sha256:abc"],
-            [active, "old", "old:tag"],
-            ["c" * 64, "unrelated", "private-canary"],
+            ["a" * 64, "old", "registry:5000/org/tool:v2@sha256:" + "a" * 64, ""],
+            [active, "old", "old:tag", ""],
+            ["c" * 64, "unrelated", "private-canary", ""],
         ]
         with patch("subprocess.run") as run:
-            inspected = json.dumps([active, "/live", "app:v3"]).encode()
+            inspected = json.dumps([active, "/live", "app@sha256:" + "b" * 64, "v3"]).encode()
             run.side_effect = [
                 subprocess.CompletedProcess([], 0, "\n".join(map(json.dumps, events)).encode()),
                 subprocess.CompletedProcess([], 1, inspected),
@@ -279,14 +286,31 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(rows[removed]["container.image.tag"], "v2")
         self.assertEqual(rows[active]["container.name"], "live")
         self.assertEqual(rows[active]["container.image.tag"], "v3")
+        self.assertEqual(rows[active]["container.image.digest"], "sha256:" + "b" * 64)
+        self.assertEqual(rows[removed]["container.image.digest"], "sha256:" + "a" * 64)
         self.assertEqual(
-            evidence.image_parts("registry:5000/app@sha256:abc"), ("registry:5000/app", "")
+            evidence.image_parts("registry:5000/app@sha256:abc"), ("registry:5000/app", "", "")
         )
-        self.assertEqual(evidence.image_parts("sha256:" + "a" * 64), ("", ""))
+        self.assertEqual(evidence.image_parts("sha256:" + "a" * 64), ("", "", ""))
         for call in run.call_args_list:
             command = call.args[0]
             self.assertIn("--format", command)
         self.assertNotIn("private-canary", str(rows))
+
+    def test_image_reference_parts(self):
+        digest = "sha256:" + "d" * 64
+        repo = "quay.io/cilium/tetragon"
+        cases = [
+            (repo + ":v1.8.0", "", (repo, "v1.8.0", "")),
+            (repo + "@" + digest, "", (repo, "", digest)),
+            (repo + ":v1.8.0@" + digest, "", (repo, "v1.8.0", digest)),
+            (repo + "@" + digest, "v1.8.0", (repo, "v1.8.0", digest)),
+            (repo + "@" + digest, "bad/tag", (repo, "", digest)),
+            (digest, "v1.8.0", ("", "", "")),
+        ]
+        for reference, tag, expected in cases:
+            with self.subTest(reference=reference, tag=tag):
+                self.assertEqual(evidence.image_parts(reference, tag), expected)
 
     def test_container_metadata_is_optional(self):
         rows: dict[str, dict] = {"a" * 12: {}}
@@ -302,7 +326,7 @@ class EvidenceTests(unittest.TestCase):
     def test_ambiguous_container_prefix_keeps_observed_id(self):
         identifier = "a" * 12
         row = {"container.id": identifier}
-        records = [(identifier + digit * 52, "worker", "app:v1") for digit in ("1", "2")]
+        records = [(identifier + digit * 52, "worker", "app:v1", "") for digit in ("1", "2")]
         with patch.object(evidence, "docker_metadata", return_value=records):
             evidence.enrich_containers(self.path, {identifier: row})
         self.assertEqual(row, {"container.id": identifier})
@@ -326,3 +350,4 @@ class EvidenceTests(unittest.TestCase):
         evidence.enrich_containers(self.path, rows)
         self.assertTrue(rows[cid].get("container.name"))
         self.assertEqual(rows[cid].get("container.image.repository"), repository)
+        self.assertEqual(rows[cid].get("container.image.digest"), image.partition("@")[2])

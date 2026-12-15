@@ -21,6 +21,7 @@ FULL_IMAGE=$(pin_image "$FULL_IMAGE")
 
 touch "$RECORDING/detection_events.json"
 docker run --rm --network none --log-driver none \
+  --label "ghost-based-sensors.image-tag=$(configured_image_tag "$DETECTOR_VERSION")" \
   -v "$RECORDING/capture.scap:/tmp/capture.scap:ro" \
   -v "$RECORDING/detection_events.json:/tmp/detection_events.json" \
   "${mounts[@]}" \

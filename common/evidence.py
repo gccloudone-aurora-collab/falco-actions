@@ -19,6 +19,7 @@ FIELDS = {
         "container.name",
         "container.image.repository",
         "container.image.tag",
+        "container.image.digest",
     ),
     "dns": ("domain",),
 }
@@ -120,6 +121,13 @@ def project(kind, source):
         or not re.fullmatch(r"[a-f0-9]{12}(?:[a-f0-9]{52})?", row["container.id"])
     ):
         return None
+    if kind == "container":
+        tag = row["container.image.tag"]
+        digest = row["container.image.digest"]
+        if not isinstance(tag, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", tag):
+            row["container.image.tag"] = None
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+            row["container.image.digest"] = None
     if kind == "dns":
         domain = row["domain"]
         if not domain or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,253}", domain):
@@ -129,7 +137,7 @@ def project(kind, source):
 
 
 def docker_metadata(args, template):
-    # Project at the CLI boundary. Do not persist inspect JSON, labels or event payloads.
+    # Project at the CLI boundary. Read only the single informational GBS tag label.
     try:
         result = subprocess.run(
             ["docker", *args, "--format", template],
@@ -148,21 +156,27 @@ def docker_metadata(args, template):
             continue
         if (
             isinstance(values, list)
-            and len(values) == 3
-            and all(isinstance(v, str) for v in values)
+            and len(values) == 4
+            and all(isinstance(v, str) for v in values[:3])
+            and (values[3] is None or isinstance(values[3], str))
         ):
-            yield values
+            yield (*values[:3], values[3] or "")
 
 
-def image_parts(reference):
-    # A registry port isn't a tag. Digest-only references don't imply "latest".
-    image = reference.partition("@")[0]
+def image_parts(reference, configured_tag=""):
+    # Never mistake a Docker image/config ID or registry port for a manifest digest or tag.
+    image, _, digest = reference.partition("@")
     if not image or image.startswith("sha256:") or re.fullmatch(r"[a-f0-9]{64}", image):
-        return "", ""
+        return "", "", ""
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+        digest = ""
+    tag = ""
     if ":" in image.rsplit("/", 1)[-1]:
-        repository, tag = image.rsplit(":", 1)
-        return repository, tag
-    return image, ""
+        image, tag = image.rsplit(":", 1)
+    elif digest and re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", configured_tag):
+        # GBS runs by digest; its own label preserves the configured informational tag.
+        tag = configured_tag
+    return image, tag, digest
 
 
 def enrich_containers(directory, containers):
@@ -173,7 +187,7 @@ def enrich_containers(directory, containers):
     if not ids:
         return
 
-    records: dict[str, tuple[str, str]] = {}
+    records: dict[str, tuple[str, str, str]] = {}
     started, ready = directory / "started", directory / "ready"
     if started.is_file() and ready.is_file():
         args = [
@@ -190,15 +204,21 @@ def enrich_containers(directory, containers):
         for cid in ids:
             args.extend(["--filter", f"container={cid}"])
         template = (
-            "[{{json .Actor.ID}},{{json .Actor.Attributes.name}},{{json .Actor.Attributes.image}}]"
+            "[{{json .Actor.ID}},{{json .Actor.Attributes.name}},{{json .Actor.Attributes.image}},"
+            '{{json (index .Actor.Attributes "ghost-based-sensors.image-tag")}}]'
         )
-        for full_id, name, image in docker_metadata(args, template):
-            records[full_id] = (name, image)
+        for full_id, name, image, configured_tag in docker_metadata(args, template):
+            records[full_id] = (name, image, configured_tag)
 
     # Prefer inspect for surviving containers, including those started before capture.
-    template = "[{{json .Id}},{{json .Name}},{{json .Config.Image}}]"
-    for full_id, name, image in docker_metadata(["container", "inspect", *ids], template):
-        records[full_id] = (name.lstrip("/"), image)
+    template = (
+        "[{{json .Id}},{{json .Name}},{{json .Config.Image}},"
+        '{{json (index .Config.Labels "ghost-based-sensors.image-tag")}}]'
+    )
+    for full_id, name, image, configured_tag in docker_metadata(
+        ["container", "inspect", *ids], template
+    ):
+        records[full_id] = (name.lstrip("/"), image, configured_tag)
 
     for cid in ids:
         matches = [
@@ -208,15 +228,18 @@ def enrich_containers(directory, containers):
         ]
         if len(matches) != 1:
             continue
-        name, image = matches[0]
-        repository, tag = image_parts(image)
+        name, image, configured_tag = matches[0]
+        repository, tag, digest = image_parts(image, configured_tag)
         row = containers[cid]
         if name:
             row.setdefault("container.name", name)
         if repository:
             row.setdefault("container.image.repository", repository)
-        if tag and row.get("container.image.repository") == repository:
-            row.setdefault("container.image.tag", tag)
+        if row.get("container.image.repository") == repository:
+            if tag:
+                row.setdefault("container.image.tag", tag)
+            if digest:
+                row.setdefault("container.image.digest", digest)
 
 
 def prepare(directory, config):

@@ -14,7 +14,7 @@ function resolveImage() {
     'bash',
     [
       '-ec',
-      'source "$1"; ref=$(resolve_image "$2" "$3"); pin_image "$ref"',
+      'source "$1"; ref=$(resolve_image "$2" "$3"); pin_image "$ref"; configured_image_tag "$3"',
       'protect',
       path.join(__dirname, '../common/resolve_image.sh'),
       process.env['INPUT_ENFORCER-IMAGE'],
@@ -56,7 +56,7 @@ async function start() {
   const name = policy.metadata.name;
   const btf = '/sys/kernel/btf/vmlinux';
   fs.accessSync(btf, fs.constants.R_OK);
-  const image = resolveImage();
+  const [image, imageTag = ''] = resolveImage().split('\n');
   const dir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'protect-'));
   const file = path.join(dir, 'policy.yaml');
   let id;
@@ -71,6 +71,8 @@ async function start() {
       '--network=none',
       '--label',
       'ghost-based-sensors.protect=true',
+      '--label',
+      'ghost-based-sensors.image-tag=' + imageTag,
       '--mount',
       'type=bind,src=' + btf + ',dst=/var/lib/tetragon/btf,readonly',
       '--mount',

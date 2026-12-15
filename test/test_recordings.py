@@ -51,7 +51,7 @@ if [[ "$1" == inspect ]]; then
         *ExitCode*) echo "${STATUS:-0}" ;;
     esac
 elif [[ "$1" == container && "$2" == inspect ]]; then
-    echo '["0d0e4fc6e60b0000000000000000000000000000000000000000000000000000","/worker","org/image:v1"]'
+    echo '["0d0e4fc6e60b0000000000000000000000000000000000000000000000000000","/worker","org/image:v1",""]'
 elif [[ "$1" == run ]]; then
     echo private-canary >&2
     if [[ "$FAIL" == true ]]; then exit 1; fi
