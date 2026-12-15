@@ -59,6 +59,9 @@ inputs:
   report-details:
     description: 'Include selected metadata in the job summary. Disable for counts only.'
     default: 'true'
+  detection-context:
+    description: 'Show process and file details for detections. Requires report-details.'
+    default: 'false'
   reputation-api-key:
     description: 'API key for external reputation checks on outbound IPs and extracted SHA-256 hashes'
     default: ''
@@ -85,6 +88,7 @@ runs:
       env:
         REPUTATION_API_KEY: ${{ inputs.reputation-api-key }}
         REPUTATION_DNS: ${{ inputs.reputation-dns }}
+        DETECTION_CONTEXT: ${{ inputs.detection-context }}
         REPORT_DETAILS: ${{ inputs.report-details }}
         REQUESTED_REF: ${{ inputs.capture-image-ref }}
         ACTION_PATH: ${{ github.action_path }}

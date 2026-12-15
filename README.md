@@ -126,6 +126,23 @@ metadata or filenames could reveal sensitive information. Keep rule names safe t
 raw Falco messages, command lines, environment variables and packet buffers. Each table shows up to
 500 rows within a 110 KiB row budget. Counts include rows omitted from the display.
 
+Set `detection-context: 'true'` on `/analyze` to investigate repeated matches. The additional table
+groups events by rule, process name, executable, parent name, absolute file path and access mode.
+Each group shows its count and first timestamp. GBS tracks the first 500 groups. Rule totals and
+`detection-count` include every match. The first process in the rule table describes only the first
+event. If the name is missing, GBS uses the executable basename when available.
+
+This table is off by default. It can expose read and write paths independently of inventory filters
+and extraction switches. Enable it only when safe to publish. Counts-only mode always hides it. GBS
+uses fields emitted by the rule. Missing values appear as a dash. For example, a custom file rule
+can include the following output.
+
+```yaml
+output: >
+  File opened (process=%proc.name exe=%proc.exepath parent=%proc.pname
+  file=%fd.name read=%evt.is_open_read write=%evt.is_open_write)
+```
+
 | Report                                                     | Input                   | Default |
 | ---------------------------------------------------------- | ----------------------- | ------- |
 | Matched rules, frequency, priority and first event         | Always included         | On      |

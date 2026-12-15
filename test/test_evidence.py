@@ -116,3 +116,84 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn("a|`", text)
         self.assertIn("`-2`", text)
         self.assertLess(len(text.encode()), 115 * 1024)
+
+    def render_detections(self, events, **settings):
+        summary = self.path / "summary"
+        outputs = self.path / "outputs"
+        summary.write_text("")
+        outputs.write_text("")
+        with (self.path / "detection_events.json").open("w") as stream:
+            for event in events:
+                print(json.dumps(event), file=stream)
+        env = {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(outputs), **settings}
+        with patch.dict(os.environ, env, clear=True):
+            report.summary(self.path)
+        return summary.read_text(), outputs.read_text()
+
+    def test_detection_context_keeps_distinct_processes_and_paths(self):
+        fields = {
+            "proc.name": "<NA>",
+            "proc.exepath": "/usr/bin/git",
+            "proc.pname": "MainThread",
+            "fd.name": "/work/a",
+            "evt.is_open_read": "false",
+            "evt.is_open_write": True,
+            "proc.cmdline": "private-canary",
+            "proc.env": "private-canary",
+            "evt.buffer": "private-canary",
+        }
+        event = {
+            "rule": "Control file",
+            "time": "12:01",
+            "output": "private-canary",
+            "output_fields": fields,
+        }
+        other = {**fields, "proc.name": "worker", "evt.is_open_read": "true"}
+        events = [
+            event,
+            {**event, "time": "12:02"},
+            {**event, "output_fields": {**fields, "fd.name": "/work/b|\n`"}},
+            {**event, "output_fields": other},
+            {"rule": "Unknown"},
+        ]
+        text, outputs = self.render_detections(events, DETECTION_CONTEXT="true")
+        self.assertIn("detection-count=5", outputs)
+        self.assertIn("Detection Events by rule: 2", text)
+        self.assertIn("`Control file` | `4`", text)
+        self.assertIn("Detection contexts: 4", text)
+        self.assertIn("`2` | `12:01` | `Control file` | `git`", text)
+        self.assertIn("`/usr/bin/git` | `MainThread` | `/work/a` | `write`", text)
+        self.assertIn("`/work/b\u00a6 '`", text)
+        self.assertIn("`worker`", text)
+        self.assertIn("`read+write`", text)
+        self.assertNotIn("private-canary", text)
+        self.assertNotIn("12:02", text)
+
+    def test_detection_context_is_opt_in_and_respects_counts_only(self):
+        fields = {"proc.name": "worker", "proc.exepath": "/bin/worker", "fd.name": "/secret"}
+        events = [{"rule": "Access", "output_fields": fields}]
+        default, outputs = self.render_detections(events)
+        self.assertIn("`worker`", default)
+        counts, other = self.render_detections(
+            events, DETECTION_CONTEXT="true", REPORT_DETAILS="false"
+        )
+        self.assertEqual(outputs, other)
+        self.assertNotIn("worker", counts)
+        for text in (default, counts):
+            self.assertIn("`Access` | `1`", text)
+            self.assertNotIn("Detection contexts", text)
+            self.assertNotIn("/bin/worker", text)
+            self.assertNotIn("/secret", text)
+
+    def test_context_limit_does_not_change_totals(self):
+        events = [
+            {"rule": "Read", "output_fields": {"fd.name": path}}
+            for path in ("/a", "/b", "/c", "/a")
+        ]
+        with patch.object(report, "MAX_ROWS", 2):
+            text, outputs = self.render_detections(events, DETECTION_CONTEXT="true")
+        self.assertIn("detection-count=4", outputs)
+        self.assertIn("Detection contexts: 2", text)
+        self.assertIn("context limit: 1", text)
+        self.assertIn("`2` | — | `Read`", text)
+        self.assertNotIn("/c", text)
