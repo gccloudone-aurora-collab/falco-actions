@@ -104,7 +104,47 @@ def section(title, columns, records, detailed):
     return [*lines, ""]
 
 
+def metadata(fields, key):
+    value = fields.get(key)
+    if not isinstance(value, str) or value in ("", "<NA>", "N/A"):
+        return None
+    return value
+
+
+def process_name(fields):
+    executable = metadata(fields, "proc.exepath")
+    return metadata(fields, "proc.name") or (os.path.basename(executable) if executable else None)
+
+
+def access_mode(fields):
+    # Falco can encode flags as JSON booleans or strings. Missing flags are unknown.
+    modes = []
+    for mode in ("read", "write"):
+        flag = fields.get(f"evt.is_open_{mode}")
+        if str(flag).lower() in ("true", "1"):
+            modes.append(mode)
+    return "+".join(modes) or metadata(fields, "evt.type")
+
+
+def detection_key(rule, fields):
+    # Only include explicit output fields. Never parse the free-form Falco message.
+    path = metadata(fields, "fd.name")
+    return (
+        rule,
+        process_name(fields),
+        metadata(fields, "proc.exepath"),
+        metadata(fields, "proc.pname") or metadata(fields, "proc.aname[1]"),
+        path if path and path.startswith("/") else None,
+        access_mode(fields),
+    )
+
+
 def summary(directory):
+    detailed = os.environ.get("REPORT_DETAILS", "true") == "true"
+    show_context = detailed and os.getenv("DETECTION_CONTEXT") == "true"
+    contexts: Counter[tuple] = Counter()
+    first_seen = {}
+    omitted = 0
     counts: Counter[str] = Counter()
     samples = {}
     for event in rows(directory / "detection_events.json"):
@@ -112,24 +152,43 @@ def summary(directory):
         if not re.fullmatch(r"[A-Za-z0-9 _().:/-]{1,120}", rule):
             rule = "Other rules"
         counts[rule] += 1
+        fields = event.get("output_fields")
+        if not isinstance(fields, dict):
+            fields = {}
+        if show_context:
+            key = detection_key(rule, fields)
+            if key in contexts or len(contexts) < MAX_ROWS:
+                contexts[key] += 1
+                first_seen.setdefault(key, event.get("time"))
+            else:
+                omitted += 1
         if rule not in samples:
-            fields = event.get("output_fields") or {}
             samples[rule] = {
                 "Priority": event.get("priority"),
                 "First event": event.get("time"),
-                "Process": fields.get("proc.name"),
+                "First process": process_name(fields),
             }
 
     total = sum(counts.values())
-    detailed = os.environ.get("REPORT_DETAILS", "true") == "true"
     lines = ["## Ghost-Based Sensors", "", f"**Detections:** {total}", ""]
     findings = (
         {"Rule": rule, "Events": count, **samples[rule]} for rule, count in counts.most_common()
     )
     columns: tuple[str, ...] = ("Rule", "Events")
     if detailed:
-        columns += ("Priority", "First event", "Process")
+        columns += ("Priority", "First event", "First process")
     lines.extend(section("Detection Events by rule", columns, findings, True))
+    if show_context and total:
+        labels = ("Rule", "Process", "Executable", "Parent", "File", "Access")
+        breakdown = (
+            {"Events": count, "First event": first_seen[key], **dict(zip(labels, key, strict=True))}
+            for key, count in contexts.most_common()
+        )
+        headers = ("Events", "First event", *labels)
+        lines.extend(section("Detection contexts", headers, breakdown, True))
+        if omitted:
+            lines.extend([f"Events counted only in rule totals due to context limit: {omitted}", ""])
+
     for filename, (title, enabled, fields) in SECTIONS.items():
         if os.getenv(enabled) != "true":
             continue
