@@ -32,8 +32,8 @@ class RecordingTests(unittest.TestCase):
             {"file": {"fd.name": "/tmp/marker", "proc.name": "touch"}},
             {"connection": {"fd.sip": "1.1.1.1", "fd.sport": 443, "proc.name": "curl"}},
             {"dns": {"domain": "example.com"}},
-            {"container": {"container.id": "abc", "container.name": "worker"}},
-            {"container": {"container.id": "abc", "container.image.repository": "org/image"}},
+            {"container": {"container.id": "0d0e4fc6e60b", "container.name": "worker"}},
+            {"container": {"container.id": "0d0e4fc6e60b", "container.image.tag": "v1"}},
         ]
         with self.evidence.open("w") as out:
             for row in [{"schema": 1}, *rows, {"complete": len(rows)}]:
@@ -50,6 +50,8 @@ if [[ "$1" == inspect ]]; then
         *Image*) echo "$IMAGE" ;;
         *ExitCode*) echo "${STATUS:-0}" ;;
     esac
+elif [[ "$1" == container && "$2" == inspect ]]; then
+    echo '["0d0e4fc6e60b0000000000000000000000000000000000000000000000000000","/worker","org/image:v1",""]'
 elif [[ "$1" == run ]]; then
     echo private-canary >&2
     if [[ "$FAIL" == true ]]; then exit 1; fi
@@ -141,6 +143,7 @@ fi
             "Containers: 1",
             "worker",
             "org/image",
+            "`v1`",
             "Executable Hashes: 1",
         ):
             self.assertIn(value, report)

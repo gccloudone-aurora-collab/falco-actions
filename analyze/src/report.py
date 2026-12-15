@@ -21,7 +21,13 @@ SECTIONS = {
     "containers.txt": (
         "Containers",
         "EXTRACT_CONTAINERS",
-        ("container.id", "container.name", "container.image.repository", "container.image.tag"),
+        (
+            "container.id",
+            "container.name",
+            "container.image.repository",
+            "container.image.tag",
+            "container.image.digest",
+        ),
     ),
     "proc.txt": (
         "Processes",

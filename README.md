@@ -151,17 +151,27 @@ output: >
 | Matched rules, frequency, priority and first event         | Always included         | On      |
 | Public IPs, server ports and initiating processes          | `extract-connections`   | On      |
 | DNS questions seen in UDP responses                        | `extract-dns`           | On      |
-| Container IDs, names, repositories and tags when available | `extract-containers`    | On      |
+| Container IDs, names, repositories, tags and digests       | `extract-containers`    | On      |
 | Successful executions, parent processes and users          | `extract-processes`     | On      |
 | Files opened for writing and the responsible processes     | `extract-written-files` | Off     |
 | SHA-256 of executables still available at analysis time    | `extract-hashes`        | Off     |
 
 The extraction switches control reporting and enrichment. Capture-time evidence is collected before
-these switches are applied. A connection attempt does not establish successful transfer. For
-detailed container reports, Analyze fills missing fields for observed IDs from the runner's Docker
-container list and recent start events. The capture container needs no Docker socket mount. Removed
-containers can lose metadata when Docker rotates its event history. Unknown fields appear as a dash,
-including tags for images referenced only by digest.
+these switches are applied. A connection attempt does not establish successful transfer.
+
+For detailed container reports, GBS accepts 12- or 64-character hexadecimal IDs from capture and
+ignores host cgroups such as `system.slice`. It fills missing fields for up to 256 IDs using the
+runner's Docker event history during the capture and targeted container inspections. It requests
+only IDs, names, image references and the informational GBS image-tag label. GBS keeps the
+configured tag separately while continuing to execute the immutable digest reference.
+No Docker socket is mounted in the sensor. Counts-only mode skips these lookups.
+
+Docker retains limited event history. Removed containers, BuildKit workers and other runtimes may
+still have missing fields. A digest-only reference has no tag unless GBS preserved its configured
+version. A tag-only reference has no digest unless captured or otherwise explicitly known. The
+report shows the full registry SHA-256 digest, never a Docker image ID. The tag is informational,
+not a verification of the registry tag-to-digest mapping. The table describes observed containers,
+not every image built or pushed.
 
 Use [filters-config](./analyze/src/filters.config) for report exclusions. The v3 filters operate on
 collected columns. The supported conditions are `field in {"a", "b"}`, `field == "value"` and

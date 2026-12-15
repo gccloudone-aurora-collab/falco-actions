@@ -28,8 +28,15 @@ printf 'recording=%s\n' "$RECORDING" >>"$GITHUB_STATE"
 # Bind only the two private output files.
 sudo install -m 600 -o 65532 -g 65532 /dev/null "$RECORDING/capture.scap"
 sudo install -m 600 -o 65532 -g 65532 /dev/null "$RECORDING/evidence.jsonl"
+# Bound the Docker event history lookup during analysis.
+touch "$RECORDING/started"
+image_tag=""
+if [[ -z "$REQUESTED_REF" ]]; then
+  image_tag=$(configured_image_tag "$CAPTURE_VERSION")
+fi
 docker run -d --init --log-driver none --name "$sensor" --privileged \
   --pid=host --network=host \
+  --label "ghost-based-sensors.image-tag=$image_tag" \
   --stop-signal SIGINT \
   -e STRATO_EVIDENCE_FILE=/tmp/evidence.jsonl \
   -e HOST_ROOT=/host \

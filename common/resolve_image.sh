@@ -19,6 +19,15 @@ resolve_image() {
   fi
 }
 
+# Return only the informational tag from an already validated version.
+configured_image_tag() {
+  local version=$1
+  if [[ "$version" == sha256:* ]]; then
+    return 0
+  fi
+  printf '%s\n' "${version%@*}"
+}
+
 pin_image() {
   local requested=$1 digest_ref
   docker pull "$requested" >&2 || return 1

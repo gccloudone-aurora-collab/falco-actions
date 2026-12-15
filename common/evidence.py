@@ -7,7 +7,6 @@ import re
 import sqlite3
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 PROCESS = ("proc.name", "proc.exepath", "user.name")
@@ -20,6 +19,7 @@ FIELDS = {
         "container.name",
         "container.image.repository",
         "container.image.tag",
+        "container.image.digest",
     ),
     "dns": ("domain",),
 }
@@ -115,10 +115,19 @@ def project(kind, source):
         if not address.is_global or address.is_multicast:
             return None
         row["fd.sip"] = str(address)
+    # The plugin can also return host cgroup names such as system.slice.
+    if kind == "container" and (
+        not isinstance(row["container.id"], str)
+        or not re.fullmatch(r"[a-f0-9]{12}(?:[a-f0-9]{52})?", row["container.id"])
+    ):
+        return None
     if kind == "container":
-        identifier = row["container.id"]
-        if not isinstance(identifier, str) or identifier == "host" or identifier.endswith(".slice"):
-            return None
+        tag = row["container.image.tag"]
+        digest = row["container.image.digest"]
+        if not isinstance(tag, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", tag):
+            row["container.image.tag"] = None
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+            row["container.image.digest"] = None
     if kind == "dns":
         domain = row["domain"]
         if not domain or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,253}", domain):
@@ -127,76 +136,110 @@ def project(kind, source):
     return row if any(row.values()) else None
 
 
-def docker_rows(*args):
-    """Request only ID, name and image. Docker history may be unavailable."""
+def docker_metadata(args, template):
+    # Project at the CLI boundary. Read only the single informational GBS tag label.
     try:
         result = subprocess.run(
-            ["docker", *args],
+            ["docker", *args, "--format", template],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            text=True,
             timeout=10,
-            check=True,
+            check=False,
         )
-    except (OSError, subprocess.SubprocessError, UnicodeError):
+    except (OSError, subprocess.TimeoutExpired):
         return
+    # A batch inspect can return useful results even when one container has exited.
     for line in result.stdout.splitlines():
-        fields = line.split("\t")
-        if len(fields) == 3 and re.fullmatch(r"[0-9a-f]{64}", fields[0]):
-            yield fields
+        try:
+            values = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if (
+            isinstance(values, list)
+            and len(values) == 4
+            and all(isinstance(v, str) for v in values[:3])
+            and (values[3] is None or isinstance(values[3], str))
+        ):
+            yield (*values[:3], values[3] or "")
 
 
-def image_fields(image):
-    # A registry port is not a tag. Digest-only references have no known tag.
-    ref = image.partition("@")[0]
-    if not ref or ref.startswith("sha256:") or re.fullmatch(r"[0-9a-f]{64}", ref):
-        return {}
-    if ":" in ref.rsplit("/", 1)[-1]:
-        repository, tag = ref.rsplit(":", 1)
-        return {"container.image.repository": repository, "container.image.tag": tag}
-    return {"container.image.repository": ref}
+def image_parts(reference, configured_tag=""):
+    # Never mistake a Docker image/config ID or registry port for a manifest digest or tag.
+    image, _, digest = reference.partition("@")
+    if not image or image.startswith("sha256:") or re.fullmatch(r"[a-f0-9]{64}", image):
+        return "", "", ""
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+        digest = ""
+    tag = ""
+    if ":" in image.rsplit("/", 1)[-1]:
+        image, tag = image.rsplit(":", 1)
+    elif digest and re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", configured_tag):
+        # GBS runs by digest; its own label preserves the configured informational tag.
+        tag = configured_tag
+    return image, tag, digest
 
 
-def enrich_containers(containers):
-    """Join Docker metadata only to IDs already observed by Strato."""
-    missing = {
-        key: row
-        for key, row in containers.items()
-        if re.fullmatch(r"[0-9a-f]{12}(?:[0-9a-f]{52})?", key)
-        and len(row) < len(FIELDS["container"])
-    }
-    if not missing:
+def enrich_containers(directory, containers):
+    if os.getenv("REPORT_DETAILS", "true") != "true":
         return
-    # Prefer current names. Removed (--rm) containers survive only in the
-    # daemon's bounded event history. Always give events an end time.
-    sources = (
-        ("ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}"),
-        (
+    # Bound the command line and total lookup time even for busy shared hosts.
+    ids = [cid for cid, row in containers.items() if len(row) < len(FIELDS["container"])][:256]
+    if not ids:
+        return
+
+    records: dict[str, tuple[str, str, str]] = {}
+    started, ready = directory / "started", directory / "ready"
+    if started.is_file() and ready.is_file():
+        args = [
             "events",
             "--since",
-            "0",
+            str(int(started.stat().st_mtime)),
             "--until",
-            f"{time.time():.6f}",
+            f"{ready.stat().st_mtime:.9f}",
             "--filter",
             "type=container",
             "--filter",
             "event=start",
-            "--format",
-            "{{.Actor.ID}}\t{{.Actor.Attributes.name}}\t{{.Actor.Attributes.image}}",
-        ),
+        ]
+        for cid in ids:
+            args.extend(["--filter", f"container={cid}"])
+        template = (
+            "[{{json .Actor.ID}},{{json .Actor.Attributes.name}},{{json .Actor.Attributes.image}},"
+            '{{json (index .Actor.Attributes "ghost-based-sensors.image-tag")}}]'
+        )
+        for full_id, name, image, configured_tag in docker_metadata(args, template):
+            records[full_id] = (name, image, configured_tag)
+
+    # Prefer inspect for surviving containers, including those started before capture.
+    template = (
+        "[{{json .Id}},{{json .Name}},{{json .Config.Image}},"
+        '{{json (index .Config.Labels "ghost-based-sensors.image-tag")}}]'
     )
-    for args in sources:
-        for identifier, name, image in docker_rows(*args):
-            row = missing.get(identifier) or missing.get(identifier[:12])
-            if row is None:
-                continue
-            if name and name != "<no value>":
-                row.setdefault("container.name", name)
-            if image != "<no value>":
-                for field, value in image_fields(image).items():
-                    row.setdefault(field, value)
-        if all(len(row) == len(FIELDS["container"]) for row in missing.values()):
-            break
+    for full_id, name, image, configured_tag in docker_metadata(
+        ["container", "inspect", *ids], template
+    ):
+        records[full_id] = (name.lstrip("/"), image, configured_tag)
+
+    for cid in ids:
+        matches = [
+            data
+            for key, data in records.items()
+            if key.startswith(cid) and re.fullmatch(r"[a-f0-9]{64}", key)
+        ]
+        if len(matches) != 1:
+            continue
+        name, image, configured_tag = matches[0]
+        repository, tag, digest = image_parts(image, configured_tag)
+        row = containers[cid]
+        if name:
+            row.setdefault("container.name", name)
+        if repository:
+            row.setdefault("container.image.repository", repository)
+        if row.get("container.image.repository") == repository:
+            if tag:
+                row.setdefault("container.image.tag", tag)
+            if digest:
+                row.setdefault("container.image.digest", digest)
 
 
 def prepare(directory, config):
@@ -221,8 +264,7 @@ def prepare(directory, config):
                 current.update({key: value for key, value in row.items() if value})
             else:
                 db.execute("INSERT OR IGNORE INTO evidence VALUES (?, ?)", (kind, json.dumps(row)))
-        if os.getenv("REPORT_DETAILS", "true") == "true":
-            enrich_containers(containers)
+        enrich_containers(directory, containers)
         for row in containers.values():
             db.execute("INSERT INTO evidence VALUES ('container', ?)", (json.dumps(row),))
         for kind in enabled:

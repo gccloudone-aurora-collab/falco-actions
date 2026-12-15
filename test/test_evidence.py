@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,10 +45,12 @@ class EvidenceTests(unittest.TestCase):
             {"process": {"proc.name": "journalctl"}},
             {"process": {"proc.name": "bash", "proc.aname[1]": "runner"}},
             {"container": {"container.id": "host"}},
-            {"container": {"container.id": "abc", "container.name": "build"}},
+            {"container": {"container.id": "system.slice"}},
+            {"container": {"container.id": "user.slice"}},
+            {"container": {"container.id": "0d0e4fc6e60b", "container.name": "build"}},
             {
                 "container": {
-                    "container.id": "abc",
+                    "container.id": "0d0e4fc6e60b",
                     "container.name": "<NA>",
                     "container.image.tag": "v1",
                 }
@@ -59,7 +62,8 @@ class EvidenceTests(unittest.TestCase):
             for row in [{"schema": 1}, *rows, {"complete": len(rows)}]:
                 print(json.dumps(row), file=stream)
         with patch.dict(os.environ, {flag: "true" for flag, _ in evidence.FILES.values()}):
-            evidence.prepare(self.path, ROOT / "test/config-files/filters_test.config")
+            with patch.object(evidence, "docker_metadata", return_value=[]):
+                evidence.prepare(self.path, ROOT / "test/config-files/filters_test.config")
         files = (self.path / "files_written.txt").read_text()
         self.assertEqual(json.loads(files)["fd.name"], "/tmp/keep")
         self.assertNotIn("private-canary", files)
@@ -67,7 +71,11 @@ class EvidenceTests(unittest.TestCase):
         container = json.loads((self.path / "containers.txt").read_text())
         self.assertEqual(
             container,
-            {"container.id": "abc", "container.name": "build", "container.image.tag": "v1"},
+            {
+                "container.id": "0d0e4fc6e60b",
+                "container.name": "build",
+                "container.image.tag": "v1",
+            },
         )
         self.assertEqual(json.loads((self.path / "outbound.txt").read_text())["fd.sport"], 443)
         self.assertEqual((self.path / "dns_extract_json.txt").read_text(), "")
@@ -77,40 +85,49 @@ class EvidenceTests(unittest.TestCase):
         rows = [{"container": {"container.id": key}} for key in (identifier, "system.slice")]
         records = [{"schema": 1}, *rows, {"complete": len(rows)}]
         self.source.write_text("".join(json.dumps(record) + "\n" for record in records))
+        (self.path / "started").touch()
+        (self.path / "ready").touch()
         events = [
-            ("f" * 64, "unrelated", "private-canary:v1"),
-            (identifier.ljust(64, "0"), "build", "registry:5000/org/app:v3@sha256:abc"),
+            ("f" * 64, "unrelated", "private-canary:v1", ""),
+            (identifier.ljust(64, "0"), "build", "registry:5000/org/app@sha256:" + "a" * 64, "v3"),
         ]
         with (
             patch.dict(os.environ, {"EXTRACT_CONTAINERS": "true"}, clear=True),
-            patch.object(evidence, "docker_rows", side_effect=[[], events]),
+            patch.object(evidence, "docker_metadata", side_effect=[events, []]),
         ):
             evidence.prepare(self.path, ROOT / "test/config-files/filters_test.config")
         text, _ = self.render_detections([], EXTRACT_CONTAINERS="true")
         self.assertIn("Containers: 1", text)
-        self.assertIn("| `25d9b3d8feef` | `build` | `registry:5000/org/app` | `v3` |", text)
+        self.assertIn(
+            "| `25d9b3d8feef` | `build` | `registry:5000/org/app` | `v3` | `sha256:"
+            + "a" * 64
+            + "` |",
+            text,
+        )
         self.assertNotIn("system.slice", text)
         self.assertNotIn("private-canary", text)
 
     def test_docker_only_fills_missing_fields(self):
         identifier = "a" * 64
         row = {"container.id": identifier, "container.name": "original"}
-        with patch.object(evidence, "docker_rows", return_value=[(identifier, "new", "app:v2")]):
-            evidence.enrich_containers({identifier: row})
+        with patch.object(
+            evidence, "docker_metadata", return_value=[(identifier, "new", "app:v2", "")]
+        ):
+            evidence.enrich_containers(self.path, {identifier: row})
         self.assertEqual(row["container.name"], "original")
         self.assertEqual(row["container.image.repository"], "app")
         self.assertEqual(row["container.image.tag"], "v2")
         self.assertEqual(
-            evidence.image_fields("registry:5000/org/app@sha256:abc"),
-            {"container.image.repository": "registry:5000/org/app"},
+            evidence.image_parts("registry:5000/org/app@sha256:abc"),
+            ("registry:5000/org/app", "", ""),
         )
-        self.assertEqual(evidence.image_fields("sha256:abc"), {})
+        self.assertEqual(evidence.image_parts("sha256:abc"), ("", "", ""))
 
     def test_docker_unavailable_keeps_observed_id(self):
         identifier = "b" * 12
         row = {"container.id": identifier}
         with patch.object(evidence.subprocess, "run", side_effect=OSError):
-            evidence.enrich_containers({identifier: row})
+            evidence.enrich_containers(self.path, {identifier: row})
         self.assertEqual(row, {"container.id": identifier})
 
     def test_quoted_conjunctions_preserve_filter_values(self):
@@ -244,3 +261,93 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("context limit: 1", text)
         self.assertIn("`2` | — | `Read`", text)
         self.assertNotIn("/c", text)
+
+    def test_container_metadata_fallback(self):
+        (self.path / "started").touch()
+        (self.path / "ready").touch()
+        removed = "a" * 12
+        active = "b" * 64
+        rows = {removed: {"container.name": "captured"}, active: {}}
+        events = [
+            ["a" * 64, "old", "registry:5000/org/tool:v2@sha256:" + "a" * 64, ""],
+            [active, "old", "old:tag", ""],
+            ["c" * 64, "unrelated", "private-canary", ""],
+        ]
+        with patch("subprocess.run") as run:
+            inspected = json.dumps([active, "/live", "app@sha256:" + "b" * 64, "v3"]).encode()
+            run.side_effect = [
+                subprocess.CompletedProcess([], 0, "\n".join(map(json.dumps, events)).encode()),
+                subprocess.CompletedProcess([], 1, inspected),
+            ]
+            evidence.enrich_containers(self.path, rows)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[removed]["container.name"], "captured")
+        self.assertEqual(rows[removed]["container.image.repository"], "registry:5000/org/tool")
+        self.assertEqual(rows[removed]["container.image.tag"], "v2")
+        self.assertEqual(rows[active]["container.name"], "live")
+        self.assertEqual(rows[active]["container.image.tag"], "v3")
+        self.assertEqual(rows[active]["container.image.digest"], "sha256:" + "b" * 64)
+        self.assertEqual(rows[removed]["container.image.digest"], "sha256:" + "a" * 64)
+        self.assertEqual(
+            evidence.image_parts("registry:5000/app@sha256:abc"), ("registry:5000/app", "", "")
+        )
+        self.assertEqual(evidence.image_parts("sha256:" + "a" * 64), ("", "", ""))
+        for call in run.call_args_list:
+            command = call.args[0]
+            self.assertIn("--format", command)
+        self.assertNotIn("private-canary", str(rows))
+
+    def test_image_reference_parts(self):
+        digest = "sha256:" + "d" * 64
+        repo = "quay.io/cilium/tetragon"
+        cases = [
+            (repo + ":v1.8.0", "", (repo, "v1.8.0", "")),
+            (repo + "@" + digest, "", (repo, "", digest)),
+            (repo + ":v1.8.0@" + digest, "", (repo, "v1.8.0", digest)),
+            (repo + "@" + digest, "v1.8.0", (repo, "v1.8.0", digest)),
+            (repo + "@" + digest, "bad/tag", (repo, "", digest)),
+            (digest, "v1.8.0", ("", "", "")),
+        ]
+        for reference, tag, expected in cases:
+            with self.subTest(reference=reference, tag=tag):
+                self.assertEqual(evidence.image_parts(reference, tag), expected)
+
+    def test_container_metadata_is_optional(self):
+        rows: dict[str, dict] = {"a" * 12: {}}
+        with patch("subprocess.run", side_effect=OSError) as run:
+            with patch.dict(os.environ, REPORT_DETAILS="false"):
+                evidence.enrich_containers(self.path, rows)
+            run.assert_not_called()
+            with patch.dict(os.environ, REPORT_DETAILS="true"):
+                evidence.enrich_containers(self.path, rows)
+            run.assert_called_once()
+        self.assertEqual(rows, {"a" * 12: {}})
+
+    def test_ambiguous_container_prefix_keeps_observed_id(self):
+        identifier = "a" * 12
+        row = {"container.id": identifier}
+        records = [(identifier + digit * 52, "worker", "app:v1", "") for digit in ("1", "2")]
+        with patch.object(evidence, "docker_metadata", return_value=records):
+            evidence.enrich_containers(self.path, {identifier: row})
+        self.assertEqual(row, {"container.id": identifier})
+
+    @unittest.skipUnless(
+        os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("CAPTURE_VERSION"),
+        "requires the published sensor image pulled by PR Tests",
+    )
+    def test_removed_container_from_docker_history(self):
+        repository = "ghcr.io/gccloudone-aurora-collab/strato-core"
+        image = repository + "@" + os.environ["CAPTURE_VERSION"].split("@")[-1]
+        cidfile = self.path / "cid"
+        (self.path / "started").touch()
+        subprocess.run(
+            ["docker", "run", "--rm", "--cidfile", str(cidfile), image, "--version"],
+            check=True,
+        )
+        (self.path / "ready").touch()
+        cid = cidfile.read_text().strip()[:12]
+        rows: dict[str, dict] = {cid: {}}
+        evidence.enrich_containers(self.path, rows)
+        self.assertTrue(rows[cid].get("container.name"))
+        self.assertEqual(rows[cid].get("container.image.repository"), repository)
+        self.assertEqual(rows[cid].get("container.image.digest"), image.partition("@")[2])

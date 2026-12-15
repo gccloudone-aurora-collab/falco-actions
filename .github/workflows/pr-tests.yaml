@@ -161,6 +161,11 @@ jobs:
           docker run --rm --name gbs-report-test --cidfile "$RUNNER_TEMP/gbs-test.cid" \
             gbs-test/workload:pr --version
           echo "GBS_TEST_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-test.cid")" >> "$GITHUB_ENV"
+          docker run --rm --name gbs-pinned-test --cidfile "$RUNNER_TEMP/gbs-pinned.cid" \
+            --label ghost-based-sensors.image-tag=pr "$IMAGE_REF" --version
+          echo "GBS_PINNED_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-pinned.cid")" >> "$GITHUB_ENV"
+          echo "GBS_PINNED_REPO=${IMAGE_REF%@*}" >> "$GITHUB_ENV"
+          echo "GBS_PINNED_DIGEST=${IMAGE_REF##*@}" >> "$GITHUB_ENV"
       - name: Generate evidence
         run: |
           /usr/bin/touch /tmp/capture-workload-evidence
@@ -174,7 +179,7 @@ jobs:
         run: |
           jq -e 'select(.file["fd.name"] == "/tmp/capture-workload-evidence") | true' "$GBS_RECORDING/evidence.jsonl" >/dev/null
           jq -e 'select(.process["proc.name"] == "curl") | true' "$GBS_RECORDING/evidence.jsonl" >/dev/null
-      - name: Verify all four container fields in the rendered summary
+      - name: Verify all five container fields in the rendered summary
         env:
           EXTRACT_CONTAINERS: 'true'
           REPORT_DETAILS: 'true'
@@ -183,12 +188,18 @@ jobs:
           export RECORDING="$GBS_RECORDING/report-test"
           mkdir -m 700 "$RECORDING"
           ln "$GBS_RECORDING/evidence.jsonl" "$RECORDING/evidence.jsonl"
+          ln "$GBS_RECORDING/started" "$RECORDING/started"
+          ln "$GBS_RECORDING/ready" "$RECORDING/ready"
           touch "$RECORDING/detection_events.json"
           python3 -I common/evidence.py prepare analyze/src/filters.config
           export GITHUB_STEP_SUMMARY="$RECORDING/summary"
           GITHUB_OUTPUT=/dev/null python3 -I analyze/src/report.py summary
           test -n "$GBS_TEST_ID"
-          printf -v expected "| \`%s\` | \`gbs-report-test\` | \`gbs-test/workload\` | \`pr\` |" "$GBS_TEST_ID"
+          printf -v expected "| \`%s\` | \`gbs-report-test\` | \`gbs-test/workload\` | \`pr\` | — |" "$GBS_TEST_ID"
+          grep -Fxq "$expected" "$GITHUB_STEP_SUMMARY"
+          test -n "$GBS_PINNED_ID"
+          printf -v expected "| \`%s\` | \`gbs-pinned-test\` | \`%s\` | \`pr\` | \`%s\` |" \
+            "$GBS_PINNED_ID" "$GBS_PINNED_REPO" "$GBS_PINNED_DIGEST"
           grep -Fxq "$expected" "$GITHUB_STEP_SUMMARY"
           if grep -Fq "\`system.slice\`" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
       - uses: ./analyze
@@ -290,6 +301,26 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$IMAGE" =~ ^quay.io/cilium/tetragon@sha256:[a-f0-9]{64}$ ]]
+          python3 - <<'PY'
+          import os
+          import re
+          import tempfile
+          from pathlib import Path
+          from common import evidence
+
+          identifier = os.environ["CONTAINER"]
+          repository, digest = os.environ["IMAGE"].split("@")
+          manifest = Path("protect/action.yaml").read_text()
+          version = re.search(r"enforcer-version:.*?default: '([^']+)'", manifest, re.S)[1]
+          configured = version.split("@", 1)[0] if not version.startswith("sha256:") else ""
+          row = {"container.id": identifier}
+          with tempfile.TemporaryDirectory() as directory:
+              evidence.enrich_containers(Path(directory), {identifier: row})
+          assert row["container.name"]
+          assert row["container.image.repository"] == repository, row
+          assert row["container.image.digest"] == digest, row
+          assert row.get("container.image.tag", "") == configured, row
+          PY
           docker exec "$CONTAINER" tetra tracingpolicy list -o json |
             jq -e --arg name "$POLICY" 'any(.policies[]; .name == $name and (.stats.action_counters.override | tonumber) > 0)'
 
