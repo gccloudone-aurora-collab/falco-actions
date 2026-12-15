@@ -157,7 +157,7 @@ def docker_metadata(args, template):
 def image_parts(reference):
     # A registry port isn't a tag. Digest-only references don't imply "latest".
     image = reference.partition("@")[0]
-    if re.fullmatch(r"(?:sha256:)?[a-f0-9]{64}", image):
+    if not image or image.startswith("sha256:") or re.fullmatch(r"[a-f0-9]{64}", image):
         return "", ""
     if ":" in image.rsplit("/", 1)[-1]:
         repository, tag = image.rsplit(":", 1)
@@ -184,6 +184,8 @@ def enrich_containers(directory, containers):
             f"{ready.stat().st_mtime:.9f}",
             "--filter",
             "type=container",
+            "--filter",
+            "event=start",
         ]
         for cid in ids:
             args.extend(["--filter", f"container={cid}"])

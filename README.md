@@ -120,6 +120,9 @@ commit. Use trusted actions and rule files. See the [matrix test](.github/workfl
 
 ### Job summary
 
+Tables start collapsed. Select a section title to expand its table. Counts and reputation totals
+stay visible. Anyone who can view the summary can expand the tables.
+
 Detailed reports are enabled by default. Set `report-details: false` on `/analyze` to show rule
 names and counts only. Use that setting when executable paths, usernames, destinations, container
 metadata or filenames could reveal sensitive information. Keep rule names safe to publish. GBS omits

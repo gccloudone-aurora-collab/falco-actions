@@ -80,6 +80,49 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(json.loads((self.path / "outbound.txt").read_text())["fd.sport"], 443)
         self.assertEqual((self.path / "dns_extract_json.txt").read_text(), "")
 
+    def test_removed_container_summary_uses_only_observed_ids(self):
+        identifier = "25d9b3d8feef"
+        rows = [{"container": {"container.id": key}} for key in (identifier, "system.slice")]
+        records = [{"schema": 1}, *rows, {"complete": len(rows)}]
+        self.source.write_text("".join(json.dumps(record) + "\n" for record in records))
+        (self.path / "started").touch()
+        (self.path / "ready").touch()
+        events = [
+            ("f" * 64, "unrelated", "private-canary:v1"),
+            (identifier.ljust(64, "0"), "build", "registry:5000/org/app:v3@sha256:abc"),
+        ]
+        with (
+            patch.dict(os.environ, {"EXTRACT_CONTAINERS": "true"}, clear=True),
+            patch.object(evidence, "docker_metadata", side_effect=[events, []]),
+        ):
+            evidence.prepare(self.path, ROOT / "test/config-files/filters_test.config")
+        text, _ = self.render_detections([], EXTRACT_CONTAINERS="true")
+        self.assertIn("Containers: 1", text)
+        self.assertIn("| `25d9b3d8feef` | `build` | `registry:5000/org/app` | `v3` |", text)
+        self.assertNotIn("system.slice", text)
+        self.assertNotIn("private-canary", text)
+
+    def test_docker_only_fills_missing_fields(self):
+        identifier = "a" * 64
+        row = {"container.id": identifier, "container.name": "original"}
+        with patch.object(evidence, "docker_metadata", return_value=[(identifier, "new", "app:v2")]):
+            evidence.enrich_containers(self.path, {identifier: row})
+        self.assertEqual(row["container.name"], "original")
+        self.assertEqual(row["container.image.repository"], "app")
+        self.assertEqual(row["container.image.tag"], "v2")
+        self.assertEqual(
+            evidence.image_parts("registry:5000/org/app@sha256:abc"),
+            ("registry:5000/org/app", ""),
+        )
+        self.assertEqual(evidence.image_parts("sha256:abc"), ("", ""))
+
+    def test_docker_unavailable_keeps_observed_id(self):
+        identifier = "b" * 12
+        row = {"container.id": identifier}
+        with patch.object(evidence.subprocess, "run", side_effect=OSError):
+            evidence.enrich_containers(self.path, {identifier: row})
+        self.assertEqual(row, {"container.id": identifier})
+
     def test_quoted_conjunctions_preserve_filter_values(self):
         config = self.path / "filters.config"
         cases = [
@@ -109,6 +152,12 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evidence.predicate("process", 'proc.cmdline matches "secret"')
 
+    def test_sections_without_tables_have_no_toggle(self):
+        for records, detailed in [([], True), ([{"domain": "example.com"}], False)]:
+            lines = report.section("DNS", ("domain",), records, detailed)
+            self.assertEqual(lines[0], f"### DNS: {len(records)}")
+            self.assertNotIn("<details", "\n".join(lines))
+
     def test_bounded_markdown_and_reputation(self):
         row = {
             "domain": "a|`\n![image](https://example.com)",
@@ -119,7 +168,7 @@ class EvidenceTests(unittest.TestCase):
         }
         lines = report.section("DNS", ("domain", *report.REPUTATION), [row] * 2000, True)
         text = "\n".join(lines)
-        self.assertIn("Reputation (Review): 2000", text)
+        self.assertIn("Reputation (Review): 2000", text.split("</details>")[1])
         self.assertIn("Showing 500 of 2000", text)
         self.assertNotIn("a|`", text)
         self.assertIn("`-2`", text)
@@ -168,7 +217,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("detection-count=5", outputs)
         self.assertIn("Detection Events by rule: 2", text)
         self.assertIn("`Control file` | `4`", text)
-        self.assertIn("Detection contexts: 4", text)
+        self.assertIn("<summary><strong>Detection contexts: 4</strong></summary>", text)
         self.assertIn("`2` | `12:01` | `Control file` | `git`", text)
         self.assertIn("`/usr/bin/git` | `MainThread` | `/work/a` | `write`", text)
         self.assertIn("`/work/b\u00a6 '`", text)
@@ -245,9 +294,18 @@ class EvidenceTests(unittest.TestCase):
             with patch.dict(os.environ, REPORT_DETAILS="false"):
                 evidence.enrich_containers(self.path, rows)
             run.assert_not_called()
-            evidence.enrich_containers(self.path, rows)
+            with patch.dict(os.environ, REPORT_DETAILS="true"):
+                evidence.enrich_containers(self.path, rows)
             run.assert_called_once()
         self.assertEqual(rows, {"a" * 12: {}})
+
+    def test_ambiguous_container_prefix_keeps_observed_id(self):
+        identifier = "a" * 12
+        row = {"container.id": identifier}
+        records = [(identifier + digit * 52, "worker", "app:v1") for digit in ("1", "2")]
+        with patch.object(evidence, "docker_metadata", return_value=records):
+            evidence.enrich_containers(self.path, {identifier: row})
+        self.assertEqual(row, {"container.id": identifier})
 
     @unittest.skipUnless(
         os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("CAPTURE_VERSION"),

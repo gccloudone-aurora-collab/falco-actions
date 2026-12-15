@@ -125,6 +125,14 @@ fi
         self.assertFalse(self.recording.exists())
         self.assertEqual((self.root / "output").read_text(), "capture-count=1\ndetection-count=2\n")
         report = (self.root / "summary").read_text()
+        self.assertEqual(report.count("<details>"), 7)
+        self.assertEqual(report.count("</details>"), 7)
+        for section in report.split("<details>")[1:]:
+            body, remainder = section.split("</details>")
+            self.assertTrue(body.startswith("\n<summary>"))
+            self.assertIn("</summary>\n\n| ", body)
+            self.assertTrue(body.endswith("|\n\n"))
+            self.assertNotIn("| ", remainder)
         for value in (
             "Example",
             "curl",
@@ -135,6 +143,7 @@ fi
             "Containers: 1",
             "worker",
             "org/image",
+            "`v1`",
             "Executable Hashes: 1",
         ):
             self.assertIn(value, report)
@@ -157,7 +166,7 @@ fi
     def test_hashing_without_process_report(self):
         self.assertEqual(self.analyze(EXTRACT_PROCESSES="false").returncode, 0)
         report = (self.root / "summary").read_text()
-        self.assertNotIn("### Processes", report)
+        self.assertNotIn("Processes:", report)
         self.assertIn("Executable Hashes: 1", report)
 
     def test_interrupted_capture_does_not_seal_evidence(self):

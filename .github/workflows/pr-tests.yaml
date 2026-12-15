@@ -153,6 +153,14 @@ jobs:
         id: sensor
         with:
           capture-image-ref: ${{ steps.image.outputs.ref }}
+      - name: Run a short-lived named container
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
+        run: |
+          docker tag "$IMAGE_REF" gbs-test/workload:pr
+          docker run --rm --name gbs-report-test --cidfile "$RUNNER_TEMP/gbs-test.cid" \
+            gbs-test/workload:pr --version
+          echo "GBS_TEST_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-test.cid")" >> "$GITHUB_ENV"
       - name: Generate evidence
         run: |
           /usr/bin/touch /tmp/capture-workload-evidence
@@ -166,6 +174,25 @@ jobs:
         run: |
           jq -e 'select(.file["fd.name"] == "/tmp/capture-workload-evidence") | true' "$GBS_RECORDING/evidence.jsonl" >/dev/null
           jq -e 'select(.process["proc.name"] == "curl") | true' "$GBS_RECORDING/evidence.jsonl" >/dev/null
+      - name: Verify all four container fields in the rendered summary
+        env:
+          EXTRACT_CONTAINERS: 'true'
+          REPORT_DETAILS: 'true'
+        run: |
+          # Render from the real evidence before Analyze consumes the recording.
+          export RECORDING="$GBS_RECORDING/report-test"
+          mkdir -m 700 "$RECORDING"
+          ln "$GBS_RECORDING/evidence.jsonl" "$RECORDING/evidence.jsonl"
+          ln "$GBS_RECORDING/started" "$RECORDING/started"
+          ln "$GBS_RECORDING/ready" "$RECORDING/ready"
+          touch "$RECORDING/detection_events.json"
+          python3 -I common/evidence.py prepare analyze/src/filters.config
+          export GITHUB_STEP_SUMMARY="$RECORDING/summary"
+          GITHUB_OUTPUT=/dev/null python3 -I analyze/src/report.py summary
+          test -n "$GBS_TEST_ID"
+          printf -v expected "| \`%s\` | \`gbs-report-test\` | \`gbs-test/workload\` | \`pr\` |" "$GBS_TEST_ID"
+          grep -Fxq "$expected" "$GITHUB_STEP_SUMMARY"
+          if grep -Fq "\`system.slice\`" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
       - uses: ./analyze
         id: analysis
         if: always() && steps.stopped.outcome == 'success'
