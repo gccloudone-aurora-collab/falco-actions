@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.1](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.1.0...v3.1.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **analyze:** distinguish processes and file access behind repeated detections ([#65](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/65)) ([5667fec](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/5667fec74d423f7a9ca2d136b2f3e6bff78c03d9))
+
 ## [3.1.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.0.0...v3.1.0) (2026-12-15)
 
 
