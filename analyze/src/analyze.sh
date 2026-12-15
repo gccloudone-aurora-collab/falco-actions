@@ -6,20 +6,28 @@ trap cleanup_recording EXIT
 umask 077
 if [[ ! -s "$RECORDING/ready" || ! -s "$RECORDING/capture.scap" ||
   -L "$RECORDING/ready" || -L "$RECORDING/capture.scap" ]]; then
-  echo '::error::Run /stop in analyze mode before /analyze in this job'
+  echo '::error::Run /stop before /analyze in this job'
   exit 1
 fi
-if [[ "$EXTRACT_CHISELS" == true ]]; then
-  echo '::error::Chisel extraction is unsupported'
+if [[ -n "${REQUESTED_REF:-}" && "$REQUESTED_REF" != "$(<"$RECORDING/ready")" ]]; then
+  echo '::error::Capture image reference does not match /start'
   exit 1
 fi
+if [[ "$FILTERS_CONFIG" == src/filters.config ]]; then
+  FILTERS_CONFIG="$ACTION_PATH/$FILTERS_CONFIG"
+fi
+if ! python3 -I "$ACTION_PATH/../common/evidence.py" prepare "$FILTERS_CONFIG" 2>/dev/null; then
+  echo '::error::Invalid local evidence or report filters'
+  exit 1
+fi
+rm -f -- "$RECORDING/evidence.jsonl"
 # Detector stdout, diagnostics and parsing errors may contain raw event data.
-if [[ "$VERBOSE" == true ]]; then echo 'Replaying rules and extracting local evidence'; fi
+if [[ "$VERBOSE" == true ]]; then echo 'Replaying Falco rules on the stopped capture'; fi
 if ! bash "$ACTION_PATH/src/replay.sh" >/dev/null 2>&1; then
-  echo '::error::Local replay or extraction failed. Check the images, rules and filters.'
+  echo '::error::Local replay failed. Check the detector image and rules.'
   exit 1
 fi
-rm -f -- "$RECORDING/capture.scap" "$RECORDING/buffers.txt"
+rm -f -- "$RECORDING/capture.scap"
 if [[ "$EXTRACT_HASHES" == true ]]; then
   python3 -I "$ACTION_PATH/src/report.py" hashes 2>/dev/null || {
     echo '::error::Executable hashing failed'

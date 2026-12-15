@@ -1,22 +1,9 @@
 ---
 # Modified by GC Cloud One for Ghost-Based Sensors.
 name: 'Ghost-Based Sensors - Start'
-description: 'Start live monitoring or capture system calls on a GitHub Actions runner'
+description: 'Capture system calls on a GitHub Actions runner'
 author: 'The Falco Authors'
 inputs:
-  mode:
-    description: 'Start action with a mode. Can be live or analyze'
-    required: false
-    default: 'live'
-  detector-image:
-    description: 'Detector OCI repository (without tag or digest)'
-    default: 'falcosecurity/falco'
-  detector-log-level:
-    description: 'Detector diagnostic log level'
-    default: 'info'
-  detector-priority:
-    description: 'Minimum detection rule priority'
-    default: 'debug'
   capture-image:
     description: 'Capture OCI repository (without tag or digest)'
     default: 'ghcr.io/gccloudone-aurora-collab/strato-core'
@@ -26,27 +13,14 @@ inputs:
   capture-log-level:
     description: 'Capture diagnostic log level'
     default: 'warning'
-  detector-version:
-    description: 'Detector image tag, SHA256 digest, or tag@sha256:digest'
-    required: false
-    # renovate: datasource=docker depName=falcosecurity/falco
-    default: '0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e'
   capture-version:
     description: 'Capture image tag, SHA256 digest, or tag@sha256:digest'
     # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
-    default: '1.0.0-r6@sha256:7e6bddc74c7cf0ce8e50b81e1695589f2c4f66b92d5e8fd729f2e4c315367633'
+    default: '1.0.0-r7@sha256:105c2fcc61aec047ab26245fdfdc56221598464d600883697175fbaaf90de60f'
   config-file:
-    description: 'Start action with a config file. Only used in analyze mode'
+    description: 'JSON file listing syscalls to ignore during capture'
     required: false
     default: 'src/syscall_ignore.config'
-  custom-rule-file:
-    description: 'Custom rule file'
-    default: ''
-    required: false
-  cicd-rules:
-    description: 'Load the bundled CI/CD detection rules'
-    required: false
-    default: 'true'
   verbose:
     description: 'Enable verbose logs'
     required: false

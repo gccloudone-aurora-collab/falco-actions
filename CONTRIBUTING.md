@@ -6,10 +6,11 @@ summary even when the job succeeds. Lint findings are advisory.
 
 ## Python dependencies
 
-Manage Python dependencies in the root `pyproject.toml`. Core reporting uses Click; the optional
-`openai` extra contains the OpenAI SDK and its HTTPX pin. Commit `uv.lock` alongside dependency
-changes so every run uses the same resolved versions. Renovate manages the manifest and lockfile.
-This is an unpublished dependency environment; GBS release versions remain in `version.txt`.
+Manage Python dependencies in the root `pyproject.toml`. Standalone report converters use Click; the
+optional `openai` extra contains the OpenAI SDK and its HTTPX pin. Commit `uv.lock` alongside
+dependency changes so every run uses the same resolved versions. Renovate manages the manifest and
+lockfile. This is an unpublished dependency environment; GBS release versions remain in
+`version.txt`.
 
 With uv installed, run these commands from the repository root to install the core dependencies and
 run the Python tests:
@@ -29,8 +30,8 @@ Use `uv add PACKAGE` for a core dependency or `uv add --optional openai PACKAGE`
 After manually editing `pyproject.toml`, run `uv lock` and commit both files. Use `uv lock --check`
 to verify the lockfile is current.
 
-Live reporting installs core dependencies with `uv sync --locked`. Local replay uses the Python
-standard library. The standalone AI summary CLI is never invoked by the analyze action.
+Local replay and reporting use the Python standard library. The standalone AI summary CLI is never
+invoked by the analyze action.
 
 ## Formatting
 

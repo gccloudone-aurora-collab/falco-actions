@@ -8,11 +8,10 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 env:
   # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
-  CAPTURE_VERSION: '1.0.0-r6@sha256:7e6bddc74c7cf0ce8e50b81e1695589f2c4f66b92d5e8fd729f2e4c315367633'
+  CAPTURE_VERSION: '1.0.0-r7@sha256:105c2fcc61aec047ab26245fdfdc56221598464d600883697175fbaaf90de60f'
   # renovate: datasource=docker depName=falcosecurity/falco
   DETECTOR_VERSION: '0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e'
 
@@ -28,10 +27,9 @@ jobs:
         id: baseline
         uses: ./start
         with:
-          mode: analyze
           capture-version: ${{ env.CAPTURE_VERSION }}
       - run: bash test/test-resolve-image.sh
-      - run: bash -n common/extract_evidence.sh && bash -n common/resolve_image.sh
+      - run: for file in common/*.sh start/*.sh stop/*.sh analyze/src/*.sh; do bash -n "$file"; done
       - name: Install uv for Python tests
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -47,8 +45,6 @@ jobs:
         id: recorded
         if: always() && steps.baseline.outcome == 'success'
         uses: ./stop
-        with:
-          mode: analyze
       - name: Report baseline activity
         if: "always() && steps.recorded.outcome == 'success'"
         uses: ./analyze
@@ -156,7 +152,6 @@ jobs:
       - uses: ./start
         id: sensor
         with:
-          mode: analyze
           capture-image-ref: ${{ steps.image.outputs.ref }}
       - name: Generate evidence
         run: |
@@ -166,8 +161,11 @@ jobs:
       - uses: ./stop
         id: stopped
         if: ${{ always() && steps.sensor.outcome == 'success' }}
-        with:
-          mode: analyze
+      - name: Verify the stopped capture contains workload evidence
+        if: always() && steps.stopped.outcome == 'success'
+        run: |
+          jq -e 'select(.file["fd.name"] == "/tmp/capture-workload-evidence") | true' "$GBS_RECORDING/evidence.jsonl" >/dev/null
+          jq -e 'select(.process["proc.name"] == "curl") | true' "$GBS_RECORDING/evidence.jsonl" >/dev/null
       - uses: ./analyze
         id: analysis
         if: always() && steps.stopped.outcome == 'success'
@@ -187,97 +185,6 @@ jobs:
           test ! -e "$GBS_RECORDING"
           test ! -e /tmp/capture.scap
 
-  live:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-latest]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: ./start
-        id: sensor
-        with:
-          mode: live
-      - run: sleep 5
-      - uses: ./stop
-        id: stopped
-        if: ${{ always() && steps.sensor.outcome == 'success' }}
-        with:
-          mode: live
-
-  test-monitoring-live:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Start monitoring
-        uses: ./start
-        with:
-          mode: live
-          verbose: true
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Read Sensitive File
-        run: |
-          sleep 3
-          docker run --rm --privileged ubuntu cat /etc/shadow >/dev/null
-          sleep 3
-
-      - name: Id
-        run: |
-          id
-          groups
-
-      - name: Stop monitoring
-        if: always()
-        uses: ./stop
-        with:
-          mode: live
-          verbose: true
-
-  test-monitoring-live-custom-rule:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Start monitoring
-        uses: ./start
-        with:
-          cicd-rules: false
-          mode: live
-          custom-rule-file: '${{ github.workspace }}/rules/cicd_rules.yaml'
-          verbose: true
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Overwrite Source Code
-        shell: bash
-        run: |
-          sleep 3
-          echo "pwned" > ${{ github.workspace }}/pwn.txt
-          sleep 3
-
-      - name: Stop monitoring
-        if: always()
-        uses: ./stop
-        with:
-          mode: live
-          verbose: true
-
   policy:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -289,7 +196,7 @@ jobs:
       - name: Reject native Falco input before starting a privileged container
         run: |
           source test/expect-error.sh
-          expect_error 'Expected one named Tetragon TracingPolicy. Use /start or /analyze for Falco rules.' \
+          expect_error 'Expected one named Tetragon TracingPolicy. Use /analyze for Falco rules.' \
             env 'INPUT_POLICY-FILE=rules/cicd_rules.yaml' 'INPUT_FAIL-ON-ENFORCEMENT=true' \
             node protect/start.js
           containers=$(docker ps -aq --filter label=ghost-based-sensors.protect=true)
@@ -374,8 +281,6 @@ jobs:
           persist-credentials: false
       - uses: ./start
         id: sensor
-        with:
-          mode: analyze
       - name: Run workload
         run: |
           /usr/bin/touch /tmp/matrix-evidence
@@ -383,8 +288,6 @@ jobs:
       - uses: ./stop
         id: stopped
         if: always() && steps.sensor.outcome == 'success'
-        with:
-          mode: analyze
       - uses: ./analyze
         id: analysis
         if: always() && steps.stopped.outcome == 'success'
