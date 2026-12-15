@@ -71,12 +71,29 @@ def predicate(kind, expression):
     raise ValueError("Unsupported filter")
 
 
+def split_condition(condition):
+    """Split on conjunctions outside JSON strings, preserving escapes for predicate()."""
+    decoder = json.JSONDecoder()
+    separator = " and "
+    start = pos = 0
+    while pos < len(condition):
+        if condition[pos] == '"':
+            _, pos = decoder.raw_decode(condition, pos)
+        elif condition.startswith(separator, pos):
+            yield condition[start:pos]
+            pos += len(separator)
+            start = pos
+        else:
+            pos += 1
+    yield condition[start:]
+
+
 def exclusions(config):
     result: dict[str, list] = {key: [] for key in FIELDS}
     for section, rules in json.loads(config.read_text()).items():
         kind = FILTERS[section]
         for rule in rules:
-            tests = [predicate(kind, part) for part in rule["condition"].split(" and ")]
+            tests = [predicate(kind, part) for part in split_condition(rule["condition"])]
             result[kind].append(tests)
     return result
 

@@ -72,6 +72,31 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(json.loads((self.path / "outbound.txt").read_text())["fd.sport"], 443)
         self.assertEqual((self.path / "dns_extract_json.txt").read_text(), "")
 
+    def test_quoted_conjunctions_preserve_filter_values(self):
+        config = self.path / "filters.config"
+        cases = [
+            ('fd.name == "/tmp/research and development"', "/tmp/research and development"),
+            (r'fd.name matches "^/tmp/a and b\\.txt$"', "/tmp/a and b.txt"),
+            (r'fd.name in {"other", "a \"quote\" and b"}', 'a "quote" and b'),
+            (r'fd.name == "a and b\\"', "a and b\\"),
+        ]
+        for expression, filename in cases:
+            with self.subTest(expression=expression):
+                rule = {"condition": expression + ' and proc.name == "touch"'}
+                config.write_text(json.dumps({"written_files": [rule]}))
+                (tests,) = evidence.exclusions(config)["file"]
+                row = {"fd.name": filename, "proc.name": "touch"}
+                self.assertTrue(all(test(row) for test in tests))
+                self.assertFalse(all(test({**row, "proc.name": "cat"}) for test in tests))
+                self.assertFalse(all(test({**row, "fd.name": "keep"}) for test in tests))
+
+    def test_unterminated_filter_string_fails(self):
+        config = self.path / "filters.config"
+        rule = {"condition": 'fd.name == "a and b'}
+        config.write_text(json.dumps({"written_files": [rule]}))
+        with self.assertRaises(ValueError):
+            evidence.exclusions(config)
+
     def test_unsupported_filters_fail(self):
         with self.assertRaises(ValueError):
             evidence.predicate("process", 'proc.cmdline matches "secret"')

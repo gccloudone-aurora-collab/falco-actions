@@ -122,9 +122,9 @@ commit. Use trusted actions and rule files. See the [matrix test](.github/workfl
 
 Detailed reports are enabled by default. Set `report-details: false` on `/analyze` to show rule
 names and counts only. Use that setting when executable paths, usernames, destinations, container
-metadata or file names could reveal sensitive information. Keep rule names safe to publish. GBS
-omits raw Falco messages, command lines, environment variables and packet buffers. Each table shows
-up to 500 rows within a 110 KiB row budget. Counts include rows omitted from the display.
+metadata or filenames could reveal sensitive information. Keep rule names safe to publish. GBS omits
+raw Falco messages, command lines, environment variables and packet buffers. Each table shows up to
+500 rows within a 110 KiB row budget. Counts include rows omitted from the display.
 
 | Report                                                     | Input                   | Default |
 | ---------------------------------------------------------- | ----------------------- | ------- |
