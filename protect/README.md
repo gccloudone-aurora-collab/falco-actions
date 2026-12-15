@@ -1,6 +1,6 @@
 # Protect a runner with Tetragon
 
-Add this step **after checkout and before the workload** on a dedicated Linux runner. Pin the action
+Add the bundled policy **after checkout and before the workload** on a dedicated Linux runner. Pin the action
 to a reviewed commit in production.
 
 ```yaml
@@ -37,6 +37,30 @@ or writes through existing descriptors. Keep Falco for successful event conditio
 checks, the broader working tree, and replay. A denied open can be absent from a Falco rule that
 requires success. Tetragon reports interventions separately.
 
+## Protect checkout
+
+To start protection before checkout, point `policy-file` at raw YAML from a trusted repository.
+Replace `COMMIT_SHA` with a reviewed full commit SHA. Make sure the policy allows checkout to write
+workflow files and update Git configuration. The bundled policy can block these operations.
+
+```yaml
+- name: Protect with GBS
+  uses: gccloudone-aurora-collab/ghost-based-sensors/protect@main
+  with:
+    policy-file: https://raw.githubusercontent.com/ORG/REPO/COMMIT_SHA/.github/gbs/build-and-scan.yaml
+    fail-on-enforcement: 'true'
+
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  with:
+    persist-credentials: false
+```
+
+GBS downloads the policy once over HTTPS without sending a GitHub token or following redirects.
+The endpoint must return HTTP 200 within 15 seconds and at most 1 MiB. For an additional integrity
+check, set `policy-sha256` to the 64 hexadecimal characters from `sha256sum build-and-scan.yaml`.
+GBS checks the downloaded bytes before parsing. Any download, digest or validation failure stops
+the step. Keep the URL and digest under trusted workflow control, independent of pull request input.
+
 ## Supply your own policy
 
 ```yaml
@@ -62,7 +86,8 @@ translation. Avoid loading the unscoped source directly on a host.
 
 | Input                 | Default                                | Purpose                                                                                                        |
 | --------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `policy-file`         | Bundled policy                         | One file under the checkout. Relative paths start at the workspace root.                                       |
+| `policy-file`         | Bundled policy                         | Workspace-relative path, absolute path under the workspace or direct HTTPS URL.                                |
+| `policy-sha256`       | Unset                                  | Optional SHA-256 of the remote file. Only valid with an HTTPS URL.                                             |
 | `enforcer-image`      | `quay.io/cilium/tetragon`              | Published repository without a tag or digest.                                                                  |
 | `enforcer-version`    | [Pinned tag and digest](./action.yaml) | Accepts a tag, `sha256:…` or `tag@sha256:…`. The digest takes precedence.                                      |
 | `fail-on-enforcement` | `true`                                 | Set to `false` for intentional denials in tests. Blocking remains active and normal step failures still count. |

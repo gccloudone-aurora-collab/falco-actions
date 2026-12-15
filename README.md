@@ -7,8 +7,8 @@ Ghost-Based Sensors monitors GitHub Actions runners. Run these actions in the sa
 
 1. [`/start`](./start) starts [Strato Core](https://github.com/gccloudone-aurora-collab/strato-core)
    to record system calls and collect evidence.
-2. Optionally add [`/protect`](./protect) after checkout to enforce a Tetragon policy during the
-   workload.
+2. Optionally add [`/protect`](./protect) to enforce a Tetragon policy. To cover checkout, use a
+   [remote policy](./protect/README.md#protect-checkout) that allows checkout writes.
 3. [`/stop`](./stop) closes the recording and verifies the evidence stream.
 4. [`/analyze`](./analyze) runs one offline [Falco](https://github.com/falcosecurity/falco) replay,
    writes the job summary and deletes the private files.

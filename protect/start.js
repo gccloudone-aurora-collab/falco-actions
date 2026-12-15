@@ -49,7 +49,10 @@ async function start() {
   if (!['true', 'false'].includes(failOnEnforcement)) {
     throw new Error('fail-on-enforcement must be true or false.');
   }
-  const policy = loadPolicy(process.env['INPUT_POLICY-FILE']);
+  const policy = await loadPolicy(
+    process.env['INPUT_POLICY-FILE'],
+    process.env['INPUT_POLICY-SHA256'],
+  );
   const name = policy.metadata.name;
   const btf = '/sys/kernel/btf/vmlinux';
   fs.accessSync(btf, fs.constants.R_OK);
