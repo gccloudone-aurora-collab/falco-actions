@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.4.0...v2.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* Upgrade start, stop and analyze together. Remove artifact prefixes and downstream capture replay. Use the same job for all three steps. Review historical v1 artifacts separately. Forced runner termination can prevent cleanup, so use disposable runners.
+
+### Features
+
+* keep SCAP on the originating runner and replay in the same job ([#57](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/57)) ([0e2d377](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/0e2d377ec67a8c232114f0f2df4204a7a2400e96))
+
 ## [1.4.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.3.0...v1.4.0) (2026-12-14)
 
 
