@@ -188,9 +188,9 @@ jobs:
           export GITHUB_STEP_SUMMARY="$RECORDING/summary"
           GITHUB_OUTPUT=/dev/null python3 -I analyze/src/report.py summary
           test -n "$GBS_TEST_ID"
-          printf -v expected '| `%s` | `gbs-report-test` | `gbs-test/workload` | `pr` |' "$GBS_TEST_ID"
+          printf -v expected "| \`%s\` | \`gbs-report-test\` | \`gbs-test/workload\` | \`pr\` |" "$GBS_TEST_ID"
           grep -Fxq "$expected" "$GITHUB_STEP_SUMMARY"
-          if grep -Fq '`system.slice`' "$GITHUB_STEP_SUMMARY"; then exit 1; fi
+          if grep -Fq "\`system.slice\`" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
       - uses: ./analyze
         id: analysis
         if: always() && steps.stopped.outcome == 'success'
