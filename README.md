@@ -154,8 +154,11 @@ output: >
 | SHA-256 of executables still available at analysis time    | `extract-hashes`        | Off     |
 
 The extraction switches control reporting and enrichment. Capture-time evidence is collected before
-these switches are applied. A connection attempt does not establish successful transfer. Container
-metadata can arrive late and some IDs may have no image name.
+these switches are applied. A connection attempt does not establish successful transfer. For detailed
+container reports, Analyze fills missing fields for observed IDs from the runner's Docker
+container list and recent start events. The capture container needs no Docker socket mount.
+Removed containers can lose metadata when Docker rotates its event history. Unknown fields
+appear as a dash, including tags for images referenced only by digest.
 
 Use [filters-config](./analyze/src/filters.config) for report exclusions. The v3 filters operate on
 collected columns. The supported conditions are `field in {"a", "b"}`, `field == "value"` and

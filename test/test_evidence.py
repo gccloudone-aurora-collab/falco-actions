@@ -72,6 +72,47 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(json.loads((self.path / "outbound.txt").read_text())["fd.sport"], 443)
         self.assertEqual((self.path / "dns_extract_json.txt").read_text(), "")
 
+    def test_removed_container_summary_uses_only_observed_ids(self):
+        identifier = "25d9b3d8feef"
+        rows = [{"container": {"container.id": key}} for key in (identifier, "system.slice")]
+        records = [{"schema": 1}, *rows, {"complete": len(rows)}]
+        self.source.write_text("".join(json.dumps(record) + "\n" for record in records))
+        events = [
+            ("f" * 64, "unrelated", "private-canary:v1"),
+            (identifier.ljust(64, "0"), "build", "registry:5000/org/app:v3@sha256:abc"),
+        ]
+        with (
+            patch.dict(os.environ, {"EXTRACT_CONTAINERS": "true"}, clear=True),
+            patch.object(evidence, "docker_rows", side_effect=[[], events]),
+        ):
+            evidence.prepare(self.path, ROOT / "test/config-files/filters_test.config")
+        text, _ = self.render_detections([], EXTRACT_CONTAINERS="true")
+        self.assertIn("Containers: 1", text)
+        self.assertIn("| `25d9b3d8feef` | `build` | `registry:5000/org/app` | `v3` |", text)
+        self.assertNotIn("system.slice", text)
+        self.assertNotIn("private-canary", text)
+
+    def test_docker_only_fills_missing_fields(self):
+        identifier = "a" * 64
+        row = {"container.id": identifier, "container.name": "original"}
+        with patch.object(evidence, "docker_rows", return_value=[(identifier, "new", "app:v2")]):
+            evidence.enrich_containers({identifier: row})
+        self.assertEqual(row["container.name"], "original")
+        self.assertEqual(row["container.image.repository"], "app")
+        self.assertEqual(row["container.image.tag"], "v2")
+        self.assertEqual(
+            evidence.image_fields("registry:5000/org/app@sha256:abc"),
+            {"container.image.repository": "registry:5000/org/app"},
+        )
+        self.assertEqual(evidence.image_fields("sha256:abc"), {})
+
+    def test_docker_unavailable_keeps_observed_id(self):
+        identifier = "b" * 12
+        row = {"container.id": identifier}
+        with patch.object(evidence.subprocess, "run", side_effect=OSError):
+            evidence.enrich_containers({identifier: row})
+        self.assertEqual(row, {"container.id": identifier})
+
     def test_quoted_conjunctions_preserve_filter_values(self):
         config = self.path / "filters.config"
         cases = [
