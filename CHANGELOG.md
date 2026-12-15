@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.2.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.1.1...v3.2.0) (2026-12-15)
+
+
+### Features
+
+* **analyze:** collapse job summary tables by default ([#69](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/69)) ([e83d134](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/e83d134693daf7658dc850fd99559f1d4d3ef1f2))
+
+
+### Bug Fixes
+
+* restore container names and image details and test the rendered summary ([#68](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/68)) ([1a5c2b5](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/1a5c2b5ef42d43f5c0d9f49316b84410dd49afe6))
+
 ## [3.1.1](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.1.0...v3.1.1) (2026-12-15)
 
 
