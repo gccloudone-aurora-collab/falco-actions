@@ -93,14 +93,17 @@ def section(title, columns, records, detailed):
         if size <= TABLE_BYTES:
             table.append(line)
             shown += 1
-    lines = [f"### {title}: {count}", ""]
+    label = f"{title}: {count}"
+    if detailed and count:
+        lines = ["<details>", f"<summary><strong>{label}</strong></summary>", "", *table]
+        lines.extend(["", "</details>", ""])
+        if count > shown:
+            lines.extend([f"Showing {shown} of {count} rows.", ""])
+    else:
+        lines = [f"### {label}", ""]
     for verdict in VERDICTS:
         if verdicts[verdict]:
             lines.append(f"- Reputation ({verdict}): {verdicts[verdict]}")
-    if detailed and count:
-        lines.extend(["", *table])
-        if count > shown:
-            lines.extend(["", f"Showing {shown} of {count} rows."])
     return [*lines, ""]
 
 

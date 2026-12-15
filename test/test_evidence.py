@@ -101,6 +101,12 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evidence.predicate("process", 'proc.cmdline matches "secret"')
 
+    def test_sections_without_tables_have_no_toggle(self):
+        for records, detailed in [([], True), ([{"domain": "example.com"}], False)]:
+            lines = report.section("DNS", ("domain",), records, detailed)
+            self.assertEqual(lines[0], f"### DNS: {len(records)}")
+            self.assertNotIn("<details", "\n".join(lines))
+
     def test_bounded_markdown_and_reputation(self):
         row = {
             "domain": "a|`\n![image](https://example.com)",
@@ -111,7 +117,7 @@ class EvidenceTests(unittest.TestCase):
         }
         lines = report.section("DNS", ("domain", *report.REPUTATION), [row] * 2000, True)
         text = "\n".join(lines)
-        self.assertIn("Reputation (Review): 2000", text)
+        self.assertIn("Reputation (Review): 2000", text.split("</details>")[1])
         self.assertIn("Showing 500 of 2000", text)
         self.assertNotIn("a|`", text)
         self.assertIn("`-2`", text)
@@ -160,7 +166,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("detection-count=5", outputs)
         self.assertIn("Detection Events by rule: 2", text)
         self.assertIn("`Control file` | `4`", text)
-        self.assertIn("Detection contexts: 4", text)
+        self.assertIn("<summary><strong>Detection contexts: 4</strong></summary>", text)
         self.assertIn("`2` | `12:01` | `Control file` | `git`", text)
         self.assertIn("`/usr/bin/git` | `MainThread` | `/work/a` | `write`", text)
         self.assertIn("`/work/b\u00a6 '`", text)
