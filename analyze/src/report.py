@@ -143,7 +143,7 @@ def summary(directory):
     detailed = os.environ.get("REPORT_DETAILS", "true") == "true"
     show_context = detailed and os.getenv("DETECTION_CONTEXT") == "true"
     contexts: Counter[tuple] = Counter()
-    first_seen = {}
+    first_seen: dict[tuple, str | None] = {}
     omitted = 0
     counts: Counter[str] = Counter()
     samples = {}
@@ -187,7 +187,9 @@ def summary(directory):
         headers = ("Events", "First event", *labels)
         lines.extend(section("Detection contexts", headers, breakdown, True))
         if omitted:
-            lines.extend([f"Events counted only in rule totals due to context limit: {omitted}", ""])
+            lines.extend(
+                [f"Events counted only in rule totals due to context limit: {omitted}", ""]
+            )
 
     for filename, (title, enabled, fields) in SECTIONS.items():
         if os.getenv(enabled) != "true":
