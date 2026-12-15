@@ -151,7 +151,7 @@ output: >
 | Matched rules, frequency, priority and first event         | Always included         | On      |
 | Public IPs, server ports and initiating processes          | `extract-connections`   | On      |
 | DNS questions seen in UDP responses                        | `extract-dns`           | On      |
-| Container IDs, names, repositories, tags and digests when available | `extract-containers`    | On      |
+| Container IDs, names, repositories, tags and digests       | `extract-containers`    | On      |
 | Successful executions, parent processes and users          | `extract-processes`     | On      |
 | Files opened for writing and the responsible processes     | `extract-written-files` | Off     |
 | SHA-256 of executables still available at analysis time    | `extract-hashes`        | Off     |
@@ -164,8 +164,7 @@ ignores host cgroups such as `system.slice`. It fills missing fields for up to 2
 runner's Docker event history during the capture and targeted container inspections. It requests
 only IDs, names, image references and the informational GBS image-tag label. GBS keeps the
 configured tag separately while continuing to execute the immutable digest reference.
-No Docker socket is mounted in the sensor. Counts-only mode
-skips these lookups.
+No Docker socket is mounted in the sensor. Counts-only mode skips these lookups.
 
 Docker retains limited event history. Removed containers, BuildKit workers and other runtimes may
 still have missing fields. A digest-only reference has no tag unless GBS preserved its configured
