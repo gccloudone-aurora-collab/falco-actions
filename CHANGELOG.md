@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.0.0...v3.1.0) (2026-12-15)
+
+
+### Features
+
+* **protect:** load trusted HTTPS policies before checkout ([#63](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/63)) ([96bef11](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/96bef11857d4c26bc82c24b36f7cf75e0cc6138b))
+
 ## [3.0.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v2.0.0...v3.0.0) (2026-12-15)
 
 
