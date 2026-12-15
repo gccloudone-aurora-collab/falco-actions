@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.0.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v2.0.0...v3.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* Remove live Falco and mode. Use start, stop and analyze in one job. Set detector inputs on analyze and capture inputs on start. Report selected metadata by default.
+
+### Features
+
+* collect evidence during capture and replay Falco offline for GBS v3 ([#60](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/60)) ([938302c](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/938302c355d16dfdbbeecb28c1a5a9cc9d1212ef))
+
 ## [2.0.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v1.4.0...v2.0.0) (2026-12-15)
 
 
