@@ -25,10 +25,10 @@ if [[ "$1" == run ]]; then
     echo private-canary >&2
     if [[ "$FAIL" == true ]]; then exit 1; fi
     if [[ "$*" == *"--entrypoint falco"* ]]; then
-      echo '{"rule":"Example","output":"private-canary"}' > "$RECORDING/detection_events.json"
-      echo '{"rule":"Example","output_fields":{"value":"private-canary"}}' >> "$RECORDING/detection_events.json"
+        echo '{"rule":"Example","output":"private-canary"}' > "$RECORDING/detection_events.json"
+        echo '{"rule":"Example","output_fields":{"value":"private-canary"}}' >> "$RECORDING/detection_events.json"
     else
-      echo '[{"_source":{"layers":{"proc.name":["private-canary"]}}}]'
+        echo '[{"_source":{"layers":{"proc.name":["private-canary"]}}}]'
     fi
 fi
 """)
