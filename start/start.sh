@@ -28,6 +28,8 @@ printf 'recording=%s\n' "$RECORDING" >>"$GITHUB_STATE"
 # Bind only the two private output files.
 sudo install -m 600 -o 65532 -g 65532 /dev/null "$RECORDING/capture.scap"
 sudo install -m 600 -o 65532 -g 65532 /dev/null "$RECORDING/evidence.jsonl"
+# Bound the Docker event history lookup during analysis.
+touch "$RECORDING/started"
 docker run -d --init --log-driver none --name "$sensor" --privileged \
   --pid=host --network=host \
   --stop-signal SIGINT \

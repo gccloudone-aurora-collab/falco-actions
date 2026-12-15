@@ -154,8 +154,17 @@ output: >
 | SHA-256 of executables still available at analysis time    | `extract-hashes`        | Off     |
 
 The extraction switches control reporting and enrichment. Capture-time evidence is collected before
-these switches are applied. A connection attempt does not establish successful transfer. Container
-metadata can arrive late and some IDs may have no image name.
+these switches are applied. A connection attempt does not establish successful transfer.
+
+For detailed container reports, GBS accepts 12- or 64-character hexadecimal IDs from capture and
+ignores host cgroups such as `system.slice`. It fills missing fields for up to 256 IDs using the
+runner's Docker event history during the capture and targeted container inspections. It requests
+only IDs, names and image references. No Docker socket is mounted in the sensor. Counts-only mode
+skips these lookups.
+
+Docker retains limited event history. Removed containers, BuildKit workers and other runtimes may
+still have missing fields. Digest-only references have no tag. The table describes observed
+containers, not every image built or pushed.
 
 Use [filters-config](./analyze/src/filters.config) for report exclusions. The v3 filters operate on
 collected columns. The supported conditions are `field in {"a", "b"}`, `field == "value"` and

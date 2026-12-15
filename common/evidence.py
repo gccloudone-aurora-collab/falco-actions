@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -113,7 +114,11 @@ def project(kind, source):
         if not address.is_global or address.is_multicast:
             return None
         row["fd.sip"] = str(address)
-    if kind == "container" and row["container.id"] in (None, "host"):
+    # The plugin can also return host cgroup names such as system.slice.
+    if kind == "container" and (
+        not isinstance(row["container.id"], str)
+        or not re.fullmatch(r"[a-f0-9]{12}(?:[a-f0-9]{52})?", row["container.id"])
+    ):
         return None
     if kind == "dns":
         domain = row["domain"]
@@ -121,6 +126,96 @@ def project(kind, source):
             return None
         row["domain"] = domain.lower()
     return row if any(row.values()) else None
+
+
+def docker_metadata(args, template):
+    # Project at the CLI boundary. Do not persist inspect JSON, labels or event payloads.
+    try:
+        result = subprocess.run(
+            ["docker", *args, "--format", template],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    # A batch inspect can return useful results even when one container has exited.
+    for line in result.stdout.splitlines():
+        try:
+            values = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if (
+            isinstance(values, list)
+            and len(values) == 3
+            and all(isinstance(v, str) for v in values)
+        ):
+            yield values
+
+
+def image_parts(reference):
+    # A registry port isn't a tag. Digest-only references don't imply "latest".
+    image = reference.partition("@")[0]
+    if re.fullmatch(r"(?:sha256:)?[a-f0-9]{64}", image):
+        return "", ""
+    if ":" in image.rsplit("/", 1)[-1]:
+        repository, tag = image.rsplit(":", 1)
+        return repository, tag
+    return image, ""
+
+
+def enrich_containers(directory, containers):
+    if os.getenv("REPORT_DETAILS", "true") != "true":
+        return
+    # Bound the command line and total lookup time even for busy shared hosts.
+    ids = [cid for cid, row in containers.items() if len(row) < len(FIELDS["container"])][:256]
+    if not ids:
+        return
+
+    records: dict[str, tuple[str, str]] = {}
+    started, ready = directory / "started", directory / "ready"
+    if started.is_file() and ready.is_file():
+        args = [
+            "events",
+            "--since",
+            str(int(started.stat().st_mtime)),
+            "--until",
+            f"{ready.stat().st_mtime:.9f}",
+            "--filter",
+            "type=container",
+        ]
+        for cid in ids:
+            args.extend(["--filter", f"container={cid}"])
+        template = (
+            "[{{json .Actor.ID}},{{json .Actor.Attributes.name}},"
+            "{{json .Actor.Attributes.image}}]"
+        )
+        for full_id, name, image in docker_metadata(args, template):
+            records[full_id] = (name, image)
+
+    # Prefer inspect for surviving containers, including those started before capture.
+    template = "[{{json .Id}},{{json .Name}},{{json .Config.Image}}]"
+    for full_id, name, image in docker_metadata(["container", "inspect", *ids], template):
+        records[full_id] = (name.lstrip("/"), image)
+
+    for cid in ids:
+        matches = [
+            data
+            for key, data in records.items()
+            if key.startswith(cid) and re.fullmatch(r"[a-f0-9]{64}", key)
+        ]
+        if len(matches) != 1:
+            continue
+        name, image = matches[0]
+        repository, tag = image_parts(image)
+        row = containers[cid]
+        if name:
+            row.setdefault("container.name", name)
+        if repository:
+            row.setdefault("container.image.repository", repository)
+        if tag and row.get("container.image.repository") == repository:
+            row.setdefault("container.image.tag", tag)
 
 
 def prepare(directory, config):
@@ -145,6 +240,7 @@ def prepare(directory, config):
                 current.update({key: value for key, value in row.items() if value})
             else:
                 db.execute("INSERT OR IGNORE INTO evidence VALUES (?, ?)", (kind, json.dumps(row)))
+        enrich_containers(directory, containers)
         for row in containers.values():
             db.execute("INSERT INTO evidence VALUES ('container', ?)", (json.dumps(row),))
         for kind in enabled:
