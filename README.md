@@ -3,8 +3,8 @@
 [![License](https://img.shields.io/github/license/gccloudone-aurora-collab/ghost-based-sensors)](./LICENSE)
 [![PR Tests](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/pr-tests.yaml/badge.svg)](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/actions/workflows/pr-tests.yaml)
 
-Ghost-Based Sensors monitors GitHub Actions runners. Its reports can show which processes ran, which
-files they wrote and where they connected.
+Ghost-Based Sensors monitors GitHub Actions runners. In analyze mode, its job summary shows matched
+rules and counts of processes, files, containers and network activity.
 
 Use [`/start`](./start) and [`/stop`](./stop) around your workflow steps. In `live` mode,
 [Falco](https://github.com/falcosecurity/falco) evaluates rules as the job runs. In `analyze` mode,
@@ -91,171 +91,70 @@ matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml). Keep each R
 directly above its version. Strato Core uses `X.Y.Z-rN` so Renovate can pick up packaging revisions
 and skip candidate builds.
 
-## Notify on detections
+## Migrate to v2
 
-After a successful replay, `/analyze` returns `detection-count` as a decimal string. Each Falco event
-counts once, including repeated matches of the same rule. A replay with no matches returns `0`.
-Reputation results and extracted evidence do not contribute to this count.
-
-After a job named `capture` uploads the default capture artifact with `/stop`, add these jobs to
-forward the count and run a mock notification only when analysis succeeds with detections.
-
-```yaml
-jobs:
-  # Keep your existing capture job here.
-  analyze:
-    needs: capture
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    outputs:
-      detection-count: ${{ steps.analysis.outputs.detection-count }}
-    steps:
-      - uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
-        id: analysis
-
-  notify:
-    needs: analyze
-    if: ${{ fromJSON(needs.analyze.outputs.detection-count) > 0 }}
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - name: Mock DevOps notification
-        env:
-          COUNT: ${{ needs.analyze.outputs.detection-count }}
-        run: echo "GBS detected $COUNT events in run $GITHUB_RUN_ID"
-```
-
-## Reputation checks
-
-GBS can check outbound IP addresses, DNS names and executable SHA-256 hashes against the VirusTotal
-database. This optional feature requires a
-[VirusTotal API key](https://docs.virustotal.com/reference/getting-started). Without a key, GBS
-skips lookups and leaves the report columns unchanged.
-
-Store the key as a GitHub Actions secret named `REPUTATION_API_KEY`. To check both IP addresses and
-DNS names, configure a trusted `/analyze` step as follows.
-
-```yaml
-- uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
-  with:
-    reputation-api-key: ${{ secrets.REPUTATION_API_KEY }}
-    reputation-dns: true
-```
-
-**Check what you can disclose before enabling lookups.** VirusTotal warns that
-[queried indicators can become visible to the community](https://docs.virustotal.com/reference/domain-info).
-Use a key [licensed for your workflow](https://docs.virustotal.com/reference/public-vs-premium-api).
-Keep secrets away from untrusted pull requests and captures.
-
-- GBS queries public IP addresses when `extract-connections` is enabled (default).
-- DNS lookups require both `reputation-dns: true` and `extract-dns: true` (extraction defaults to
-  on). GBS skips single-label names and common local suffixes such as `.internal` and `.local`.
-  Other names can still identify private systems. A DNS query alone does not establish that a
-  connection succeeded.
-- With `extract-hashes: true`, GBS also queries executable SHA-256 values. It sends no file
-  contents, filenames, process details or SCAP files to VirusTotal.
-
-Existing workflows can keep using the `VT_API_KEY` environment variable. The `reputation-api-key`
-input takes precedence and passes the key only to the lookup step.
-
-The report shows the VirusTotal community score separately from the number of engines that flagged
-an indicator as malicious or suspicious. The `reputation` column uses the following rules.
-
-| Verdict       | Meaning                                                                   |
-| ------------- | ------------------------------------------------------------------------- |
-| Suspicious    | At least three engines in either category                                 |
-| Review        | One or two flags in either category, with neither count reaching three    |
-| No detections | Engines returned results with zero flags. This does not establish safety. |
-| Unknown       | No usable analysis or a failed lookup                                     |
-| Skipped       | Invalid or excluded indicator, or lookups stopped before this check       |
-
-GBS checks each unique indicator once per analysis. It stops starting new requests after 30 seconds,
-a quota or authentication error, or a network failure. Existing results and original evidence remain
-available. Reputation alone never blocks a process or fails the job.
-
-## Recording PR tests
-
-The **Live reputation checks** job uses the `GBS` environment's `REPUTATION_API_KEY` secret on a
-separate runner. It runs for human-authored PRs from branches in this repository and manual runs on
-`main`. Fork and bot PRs still run the offline reputation tests.
-
-The job queries only `1.1.1.1`, `github.com` and the SHA-256 of an empty file. Each result must
-include a verdict, a community score and engine counts. The job fails on missing credentials,
-unavailable results or exhausted quota. The regular `/analyze` step keeps its advisory behaviour.
-
-[PR Tests](./.github/workflows/pr-tests.yaml) uses GBS v1.0.0 to record the `static` job after
-checkout. Review `capture`, `hashes` and the static security report across several trusted runs
-before proposing Falco rules. Check rules against fresh captures before enabling any blocking
-Tetragon policy with `/protect`. The live and protection tests deliberately trigger detections and
-denials. Keep those events out of the baseline.
-
-For multiple recordings in one workflow run, set the same `artifact-prefix` on `/stop` and
-`/analyze` for each pair. The local integration test uses `integration-` to produce
-`integration-capture` and `integration-hashes`. Omitting the prefix preserves the v1.0.0 names. The
-prefix option requires a revision that includes this change.
-
-## Analyze a matrix in one job
-
-Give each worker a unique prefix on `/stop`. List the same prefixes on one `/analyze` step. The
-analyzer replays each recording separately and publishes one report with per-artifact counts. The
-`capture-count` output counts recordings and `detection-count` sums all events, including repeated
-matches. Matrix rows identify their source artifact because concurrent jobs can have overlapping
-step timestamps.
+SCAP can contain credentials, environment variables and payload bytes. In v2, run all three actions
+in the **same job**, including every matrix worker and cleanup job. Pin all three to the same
+reviewed v2 commit in production. The example uses the repository checkout for local actions.
 
 ```yaml
 permissions:
-  actions: read
   contents: read
 
 jobs:
-  record:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        worker: [one, two, three]
+    outputs:
+      detections: ${{ steps.analysis.outputs.detection-count }}
     steps:
-      - uses: gccloudone-aurora-collab/ghost-based-sensors/start@main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./start
         id: sensor
         with:
           mode: analyze
-      - name: Run workload
-        run: |
-          /usr/bin/touch /tmp/matrix-evidence
-          sleep 2
-      - uses: gccloudone-aurora-collab/ghost-based-sensors/stop@main
+      - run: git status --short
+      - uses: ./stop
+        id: stopped
         if: always() && steps.sensor.outcome == 'success'
         with:
           mode: analyze
-          artifact-prefix: worker-${{ matrix.worker }}-
-
-  analyze-matrix:
-    needs: record
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
+      - uses: ./analyze
         id: analysis
+        if: always() && steps.stopped.outcome == 'success'
         with:
-          artifact-prefixes: |
-            worker-one-
-            worker-two-
-            worker-three-
-          extract-hashes: true
+          extract-written-files: true
 ```
 
-Use either `artifact-prefix` or `artifact-prefixes`. Each listed prefix must start with a letter or
-digit and contain only letters, digits, dots, underscores or hyphens. Duplicate prefixes, missing
-captures, missing requested hashes and replay failures fail analysis. All recordings use the same
-rules and configured replay image. Set `capture-image-ref` if the workers use a custom image. Pin
-all three actions to the same reviewed commit in production.
+For other repositories, replace the local action paths with
+`gccloudone-aurora-collab/ghost-based-sensors/start@<commit>`, `/stop` and `/analyze` at that
+commit. Use trusted actions and rule files. See the [matrix test](.github/workflows/pr-tests.yaml).
 
-## Example workflows
+- Remove `artifact-prefix`, `artifact-prefixes`, capture downloads and separate replay jobs. Replace
+  any v1 stop step too. It uploads before v2 analysis can intervene.
+- Forward only counts to downstream jobs. `capture-count` is 1 on success. `detection-count`
+  includes repeated matches. Check the job result before using the count. Missing output means
+  analysis is incomplete. For matrices, summarize each worker separately to avoid overwriting
+  identically named job outputs.
+- The summary lists up to 100 rule names and aggregate counts. Keep rule names public-safe. No
+  evidence ZIPs, full reports, PR comments or automatic OpenAI calls are produced. The
+  `openai-model` and `openai-user-prompt` inputs have been removed.
+- Set `reputation-api-key` explicitly to send selected public IPs and optional executable hashes to
+  VirusTotal. DNS submission also requires `reputation-dns: true`. Only aggregate verdicts appear in
+  the summary. Ambient `VT_API_KEY` no longer enables requests.
 
-See [ghost-based-sensors-demo](https://github.com/gccloudone-aurora-collab/ghost-based-sensors-demo)
-for examples of integrating GBS into CI/CD workflows.
+### Capture lifetime
+
+Use a disposable Linux runner with Docker, sudo, Bash, jq, Python 3.10+ and Node 24 action support.
+Start creates a private directory under `RUNNER_TEMP`. Stop closes the capture. Analyze replays it
+once, removes the capture before reputation queries and deletes temporary evidence on exit,
+including on error. A post-job hook retries cleanup if analysis was skipped.
+
+Other code running as the runner user or with Docker privileges can access local data. Never cache
+or upload runner temporary directories. A hard shutdown can prevent cleanup, so discard the VM or
+wipe its storage before reuse. Upgrading leaves earlier v1 artifacts untouched. Review access,
+remove sensitive artifacts and rotate credentials that may have been exposed.
 
 ## Acknowledgements
 
@@ -268,9 +167,7 @@ adapted the original actions and documentation for GBS and maintains the project
 
 GBS versions `start`, `stop`, `analyze` and `protect` together. Choose the same
 [release](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/releases) for every GBS
-step. For example, once v1.0.0 is published, use
-`gccloudone-aurora-collab/ghost-based-sensors/start@v1.0.0` and
-`gccloudone-aurora-collab/ghost-based-sensors/stop@v1.0.0`.
+step.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for commits on `main`. When squash
 merging, keep the prefix in the final commit title.

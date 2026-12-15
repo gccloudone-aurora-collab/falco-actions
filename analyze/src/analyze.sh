@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../common/recording.sh"
+load_recording "${GBS_RECORDING:-}"
+trap cleanup_recording EXIT
+umask 077
+if [[ ! -s "$RECORDING/ready" || ! -s "$RECORDING/capture.scap" ||
+  -L "$RECORDING/ready" || -L "$RECORDING/capture.scap" ]]; then
+  echo '::error::Run /stop in analyze mode before /analyze in this job'
+  exit 1
+fi
+if [[ "$EXTRACT_CHISELS" == true ]]; then
+  echo '::error::Chisel extraction is unsupported'
+  exit 1
+fi
+# Detector stdout, diagnostics and parsing errors may contain raw event data.
+if [[ "$VERBOSE" == true ]]; then echo 'Replaying rules and extracting local evidence'; fi
+if ! bash "$ACTION_PATH/src/replay.sh" >/dev/null 2>&1; then
+  echo '::error::Local replay or extraction failed. Check the images, rules and filters.'
+  exit 1
+fi
+rm -f -- "$RECORDING/capture.scap" "$RECORDING/buffers.txt"
+if [[ "$EXTRACT_HASHES" == true ]]; then
+  python3 -I "$ACTION_PATH/src/report.py" hashes 2>/dev/null || {
+    echo '::error::Executable hashing failed'
+    exit 1
+  }
+fi
+if [[ -n "$REPUTATION_API_KEY" ]]; then
+  args=()
+  if [[ "$EXTRACT_CONNECTIONS" == true ]]; then args+=(--ips "$RECORDING/outbound.txt"); fi
+  if [[ "$EXTRACT_DNS" == true && "$REPUTATION_DNS" == true ]]; then
+    args+=(--domains "$RECORDING/dns_extract_json.txt")
+  fi
+  if [[ "$EXTRACT_HASHES" == true ]]; then args+=(--hashes "$RECORDING/hashes.txt"); fi
+  mkdir "$RECORDING/reputation"
+  if ! python3 -I "$ACTION_PATH/src/integrations/reputation.py" \
+    --output-dir "$RECORDING/reputation" "${args[@]}" >/dev/null 2>&1; then
+    rm -rf -- "$RECORDING/reputation"
+    echo '::warning::Reputation checks failed'
+  fi
+fi
+python3 -I "$ACTION_PATH/src/report.py" summary 2>/dev/null || {
+  echo '::error::Unable to summarize local evidence'
+  exit 1
+}

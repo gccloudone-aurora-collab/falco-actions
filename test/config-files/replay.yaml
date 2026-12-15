@@ -1,0 +1,8 @@
+---
+- rule: GBS integration test file
+  desc: Verify that local replay observes the synthetic workload
+  condition: >
+    evt.type in (open, openat, openat2, creat) and evt.is_open_write = true
+    and fd.name = /tmp/capture-workload-evidence
+  output: Synthetic workload observed
+  priority: WARNING

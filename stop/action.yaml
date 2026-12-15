@@ -1,12 +1,9 @@
 ---
 # Modified by GC Cloud One for Ghost-Based Sensors.
 name: 'Ghost-Based Sensors - Stop'
-description: 'Stop live monitoring and report detections, or finish capture and upload the evidence'
+description: 'Stop live monitoring and report detections, or seal a private capture for same-job analysis'
 author: 'The Falco Authors'
 inputs:
-  artifact-prefix:
-    description: 'Prefix for capture and hashes artifact names. Use the same prefix for stop and analyze.'
-    default: ''
   mode:
     description: 'Stop action with a mode. Can be live or analyze'
     default: 'live'
@@ -16,9 +13,6 @@ inputs:
   capture-version:
     description: 'Optional capture tag or digest; defaults to the capture container image'
     default: ''
-  capture-log-level:
-    description: 'Capture diagnostic log level during extraction'
-    default: 'warning'
   verbose:
     description: 'Enable verbose logs'
     default: 'false'
@@ -41,12 +35,16 @@ runs:
         VERBOSE: ${{ inputs.verbose }}
         CAPTURE_IMAGE: ${{ inputs.capture-image }}
         CAPTURE_VERSION: ${{ inputs.capture-version }}
-        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
         source "$ACTION_PATH/../common/resolve_image.sh"
         name=detector
-        [[ "$MODE" != analyze ]] || name=capture
+        if [[ "$MODE" == analyze ]]; then
+          source "$ACTION_PATH/../common/recording.sh"
+          load_recording "${GBS_RECORDING:-}"
+          trap cleanup_recording EXIT
+          name=$sensor
+        fi
         if ! docker inspect "$name" >/dev/null 2>&1; then
           echo "::error::Expected sensor container $name was not found"
           exit 1
@@ -55,7 +53,7 @@ runs:
         image_id=$(docker inspect -f '{{.Image}}' "$name")
         running=$(docker inspect -f '{{.State.Running}}' "$name")
         if [[ "$running" != true ]]; then
-          docker logs "$name" || true
+          if [[ "$MODE" == live ]]; then docker logs "$name" || true; fi
           docker rm "$name" || true
           echo "::error::Sensor exited before capture was stopped"
           exit 1
@@ -63,7 +61,7 @@ runs:
         docker stop --timeout 30 "$name"
         status=$(docker inspect -f '{{.State.ExitCode}}' "$name")
         if [[ "$VERBOSE" == true || "$status" != 0 ]]; then
-          docker logs "$name" || true
+          if [[ "$MODE" == live ]]; then docker logs "$name" || true; fi
         fi
         docker rm "$name"
         if [[ "$status" != 0 && "$status" != 143 && "$status" != 130 ]]; then
@@ -76,10 +74,10 @@ runs:
             exit 1
           fi
 
-          test -s /tmp/capture.scap
+          [[ -f "$RECORDING/capture.scap" && ! -L "$RECORDING/capture.scap" && -s "$RECORDING/capture.scap" ]]
 
-          sudo chown "$(id -u):$(id -g)" /tmp/capture.scap
-          chmod 644 /tmp/capture.scap
+          sudo chown -h "$(id -u):$(id -g)" "$RECORDING/capture.scap"
+          chmod 600 "$RECORDING/capture.scap"
 
           if [[ -n "$CAPTURE_IMAGE" || -n "$CAPTURE_VERSION" ]]; then
             repository=${CAPTURE_IMAGE:-${image_ref%@*}}
@@ -90,7 +88,8 @@ runs:
               echo '::error::Stop image differs from capture image'; exit 1;
             }
           fi
-          echo "image-ref=$image_ref" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$image_ref" > "$RECORDING/ready"
+          trap - EXIT
         fi
 
     - name: Retrieve Job Info using GitHub API
@@ -156,48 +155,3 @@ runs:
           cat /tmp/report_output.md
           cat /tmp/report_output.md >> $GITHUB_STEP_SUMMARY
         fi
-
-    - name: Upload Capture for Analyze mode
-      if: ${{ inputs.mode == 'analyze' }}
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-      with:
-        name: ${{ inputs.artifact-prefix }}capture
-        path: |
-          /tmp/capture.scap
-          /tmp/capture-metadata.json
-        if-no-files-found: error
-
-    - name: Extract executables' hash
-      if: ${{ inputs.mode == 'analyze' }}
-      shell: bash
-      env:
-        VERBOSE: ${{ inputs.verbose }}
-        ACTION_PATH: ${{ github.action_path }}
-        CAPTURE_IMAGE_REF: ${{ steps.stop_sensor.outputs.image-ref }}
-        CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
-      run: |
-        if [[ "${VERBOSE}" == "true" ]]; then
-          set -x
-        fi
-        PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
-        PROC_FILTER_OUTPUT="%proc.name,%proc.exepath,%proc.aname.1,%proc.aexepath.1,%user.name"
-        $ACTION_PATH/../common/extract_evidence.sh filter "/tmp/capture.scap" "$PROC_FILTER" "$PROC_FILTER_OUTPUT" "/tmp/proc.txt"
-        cat /tmp/proc.txt | jq '."proc.exepath"' | tr -d "\"" | while read -r file; do
-          if [ -f "$file" ]; then
-              line=$(sha256sum "$file")
-              sha=$(echo "$line" | awk '{print $1}')
-              file=$(echo "$line" | awk '{print $2}')
-              echo "{ \"sha256\": \"$sha\", \"filename\": \"$file\" }"
-          else
-              echo "Warning: File $file does not exist anymore when extracting its SHA256 hash" >&2
-          fi
-        done > /tmp/hashes.txt
-
-        sort -u -o /tmp/hashes.txt /tmp/hashes.txt
-
-    - name: Upload Hashes
-      if: ${{ inputs.mode == 'analyze' }}
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: ${{ inputs.artifact-prefix }}hashes
-        path: /tmp/hashes.txt

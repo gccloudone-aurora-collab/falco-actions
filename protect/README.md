@@ -68,16 +68,16 @@ translation. Avoid loading the unscoped source directly on a host.
 | `fail-on-enforcement` | `true`                                 | Set to `false` for intentional denials in tests. Blocking remains active and normal step failures still count. |
 
 The step exposes `enforcer-image-ref`, `policy-name` and `container-id`. See the
-[PR workflow](../.github/workflows/test-protect.yaml) for allowed and denied examples.
+[PR workflow](../.github/workflows/pr-tests.yaml) for allowed and denied examples.
 
-## Keep SCAP evidence
+## Analyze in the protected job
 
 In a capture job, keep `/start` with `mode: analyze`, then check out the repository, call `/protect`
 and run the workload. Keep `/stop` with `mode: analyze` and
 `if: ${{ always() && steps.sensor.outcome == 'success' }}` when your start step has `id: sensor`.
-The stop action only stops capture. Protection lasts until its post step. Allow your downstream
-`/analyze` job to run after a failed capture job when evidence is available. The same protection
-step works alongside live mode.
+Protection lasts until its post step. Run `/analyze` immediately after a successful stop in the same
+job. Use `always() && steps.stop_sensor.outcome == 'success'` with `id: stop_sensor` on the stop
+step so a failed workload still gets analyzed.
 
 ## Runner requirements and trust
 
