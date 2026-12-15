@@ -188,8 +188,7 @@ def enrich_containers(directory, containers):
         for cid in ids:
             args.extend(["--filter", f"container={cid}"])
         template = (
-            "[{{json .Actor.ID}},{{json .Actor.Attributes.name}},"
-            "{{json .Actor.Attributes.image}}]"
+            "[{{json .Actor.ID}},{{json .Actor.Attributes.name}},{{json .Actor.Attributes.image}}]"
         )
         for full_id, name, image in docker_metadata(args, template):
             records[full_id] = (name, image)
