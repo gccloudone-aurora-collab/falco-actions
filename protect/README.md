@@ -75,9 +75,9 @@ The step exposes `enforcer-image-ref`, `policy-name` and `container-id`. See the
 In a capture job, keep `/start` with `mode: analyze`, then check out the repository, call `/protect`
 and run the workload. Keep `/stop` with `mode: analyze` and
 `if: ${{ always() && steps.sensor.outcome == 'success' }}` when your start step has `id: sensor`.
-Protection lasts until its post step. Run `/analyze` immediately after a successful stop in
-the same job. Use `always() && steps.stop_sensor.outcome == 'success'` with `id: stop_sensor`
-on the stop step so a failed workload still gets analyzed.
+Protection lasts until its post step. Run `/analyze` immediately after a successful stop in the same
+job. Use `always() && steps.stop_sensor.outcome == 'success'` with `id: stop_sensor` on the stop
+step so a failed workload still gets analyzed.
 
 ## Runner requirements and trust
 

@@ -45,7 +45,7 @@ def hashes(directory):
 
 
 def summary(directory):
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for event in rows(directory / "detection_events.json"):
         rule = event["rule"]
         if not re.fullmatch(r"[A-Za-z0-9 _().:/-]{1,120}", rule):
@@ -59,7 +59,7 @@ def summary(directory):
     if len(counts) > 100:
         lines.append("- Only the 100 most frequent rules are listed.")
     lines.extend(["", "### Evidence counts", ""])
-    verdicts = Counter()
+    verdicts: Counter[str] = Counter()
     for filename, label in EVIDENCE.items():
         path = directory / filename
         if path.exists() and (filename != "proc.txt" or os.getenv("EXTRACT_PROCESSES") == "true"):

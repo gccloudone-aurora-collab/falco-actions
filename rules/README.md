@@ -14,9 +14,9 @@ including conditions on completed events.
 
 Copy `cicd_rules.yaml` to `.github/falco/github-runner-examples.yaml` in your repository. In a job
 that already uses Ghost-Based Sensors (GBS), start capture before checkout, run the workload, stop
-capture, then supply the file to the existing analysis step. The same job needs a checkout
-that contains the rule file. This snippet assumes the start step has `id: sensor` and the stop step
-has `id: stop_sensor`.
+capture, then supply the file to the existing analysis step. The same job needs a checkout that
+contains the rule file. This snippet assumes the start step has `id: sensor` and the stop step has
+`id: stop_sensor`.
 
 ```yaml
 - name: Replay capture with runner examples
@@ -111,12 +111,11 @@ docker run --rm --entrypoint falco \
 ```
 
 Then run the action with the same rule file to check the combined rules, job summary and detection
-count. Confirm at least one expected match and one expected non-match per rule you adopt. A
-harmless positive test for the search rule is a workflow step running
-`grep -F ghp_ /dev/null || true`. A negative control is the same command searching for
-`build_finished`. Neither test requires credentials. For write rules, use a disposable repository
-with a dummy workflow file. For procfs rules, use a synthetic capture or an isolated test process
-containing only dummy data.
+count. Confirm at least one expected match and one expected non-match per rule you adopt. A harmless
+positive test for the search rule is a workflow step running `grep -F ghp_ /dev/null || true`. A
+negative control is the same command searching for `build_finished`. Neither test requires
+credentials. For write rules, use a disposable repository with a dummy workflow file. For procfs
+rules, use a synthetic capture or an isolated test process containing only dummy data.
 
 Two compiler errors from our runner work make good regression checks. An IPv4 CIDR such as
 `127.0.0.0/8` belongs in an IP network comparison such as `fd.rnet`. Use `fd.rip` for an individual

@@ -22,14 +22,14 @@ class RecordingTests(unittest.TestCase):
         docker = self.root / "docker"
         docker.write_text("""#!/usr/bin/env bash
 if [[ "$1" == run ]]; then
-  echo private-canary >&2
-  if [[ "$FAIL" == true ]]; then exit 1; fi
-  if [[ "$*" == *"--entrypoint falco"* ]]; then
-    echo '{"rule":"Example","output":"private-canary"}' > "$RECORDING/detection_events.json"
-    echo '{"rule":"Example","output_fields":{"value":"private-canary"}}' >> "$RECORDING/detection_events.json"
-  else
-    echo '[{"_source":{"layers":{"proc.name":["private-canary"]}}}]'
-  fi
+    echo private-canary >&2
+    if [[ "$FAIL" == true ]]; then exit 1; fi
+    if [[ "$*" == *"--entrypoint falco"* ]]; then
+      echo '{"rule":"Example","output":"private-canary"}' > "$RECORDING/detection_events.json"
+      echo '{"rule":"Example","output_fields":{"value":"private-canary"}}' >> "$RECORDING/detection_events.json"
+    else
+      echo '[{"_source":{"layers":{"proc.name":["private-canary"]}}}]'
+    fi
 fi
 """)
         docker.chmod(0o700)

@@ -13,7 +13,10 @@ if [[ "$MODE" == live ]]; then
   FULL_IMAGE=$(pin_image "$FULL_IMAGE")
   mounts=()
   if [[ -n "$CUSTOM_RULE_FILE" ]]; then
-    [[ -f "$CUSTOM_RULE_FILE" ]] || { echo '::error::Custom detection rule file not found'; exit 1; }
+    [[ -f "$CUSTOM_RULE_FILE" ]] || {
+      echo '::error::Custom detection rule file not found'
+      exit 1
+    }
     mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
   fi
   if [[ "$DEFAULT_CI_CD_RULES" == "true" ]]; then
@@ -38,7 +41,7 @@ if [[ "$MODE" == live ]]; then
     -o "engine.kind=modern_ebpf"
 
   # Wait for the detector container to be fully started
-  for i in {1..30}; do
+  for _ in {1..30}; do
     if docker ps --filter "name=detector" --filter "status=running" | grep -q detector; then
       break
     fi
@@ -90,7 +93,7 @@ source "$ACTION_PATH/../common/recording.sh"
 umask 077
 load_recording "$(mktemp -d "$RUNNER_TEMP/gbs.XXXXXXXXXXXX")"
 trap cleanup_recording EXIT
-printf 'recording=%s\n' "$RECORDING" >> "$GITHUB_STATE"
+printf 'recording=%s\n' "$RECORDING" >>"$GITHUB_STATE"
 # The published dumpcalls image runs as 65532. Expose only its output file.
 sudo install -m 600 -o 65532 -g 65532 /dev/null "$RECORDING/capture.scap"
 docker run -d --init --log-driver none --name "$sensor" --privileged \
@@ -111,8 +114,8 @@ docker run -d --init --log-driver none --name "$sensor" --privileged \
 for _ in {1..30}; do
   [[ "$(docker inspect -f '{{.State.Running}}' "$sensor")" == true ]] || break
   if [[ -s "$RECORDING/capture.scap" ]]; then
-    printf 'GBS_RECORDING=%s\n' "$RECORDING" >> "$GITHUB_ENV"
-    printf 'capture-image-ref=%s\n' "$FULL_IMAGE" >> "$GITHUB_OUTPUT"
+    printf 'GBS_RECORDING=%s\n' "$RECORDING" >>"$GITHUB_ENV"
+    printf 'capture-image-ref=%s\n' "$FULL_IMAGE" >>"$GITHUB_OUTPUT"
     trap - EXIT
     exit 0
   fi

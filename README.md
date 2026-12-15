@@ -93,9 +93,9 @@ and skip candidate builds.
 
 ## Migrate to v2
 
-SCAP can contain credentials, environment variables and payload bytes. In v2, run all three
-actions in the **same job**, including every matrix worker and cleanup job. Pin all three to the
-same reviewed v2 commit in production. The example uses the repository checkout for local actions.
+SCAP can contain credentials, environment variables and payload bytes. In v2, run all three actions
+in the **same job**, including every matrix worker and cleanup job. Pin all three to the same
+reviewed v2 commit in production. The example uses the repository checkout for local actions.
 
 ```yaml
 permissions:
@@ -131,18 +131,18 @@ For other repositories, replace the local action paths with
 `gccloudone-aurora-collab/ghost-based-sensors/start@<commit>`, `/stop` and `/analyze` at that
 commit. Use trusted actions and rule files. See the [matrix test](.github/workflows/pr-tests.yaml).
 
-- Remove `artifact-prefix`, `artifact-prefixes`, capture downloads and separate replay jobs.
-  Replace any v1 stop step too. It uploads before v2 analysis can intervene.
+- Remove `artifact-prefix`, `artifact-prefixes`, capture downloads and separate replay jobs. Replace
+  any v1 stop step too. It uploads before v2 analysis can intervene.
 - Forward only counts to downstream jobs. `capture-count` is 1 on success. `detection-count`
   includes repeated matches. Check the job result before using the count. Missing output means
   analysis is incomplete. For matrices, summarize each worker separately to avoid overwriting
   identically named job outputs.
-- The summary lists up to 100 rule names and aggregate counts. Keep rule names public-safe.
-  No evidence ZIPs, full reports, PR comments or automatic OpenAI calls are produced. The
+- The summary lists up to 100 rule names and aggregate counts. Keep rule names public-safe. No
+  evidence ZIPs, full reports, PR comments or automatic OpenAI calls are produced. The
   `openai-model` and `openai-user-prompt` inputs have been removed.
-- Set `reputation-api-key` explicitly to send selected public IPs and optional executable hashes
-  to VirusTotal. DNS submission also requires `reputation-dns: true`. Only aggregate verdicts
-  appear in the summary. Ambient `VT_API_KEY` no longer enables requests.
+- Set `reputation-api-key` explicitly to send selected public IPs and optional executable hashes to
+  VirusTotal. DNS submission also requires `reputation-dns: true`. Only aggregate verdicts appear in
+  the summary. Ambient `VT_API_KEY` no longer enables requests.
 
 ### Capture lifetime
 

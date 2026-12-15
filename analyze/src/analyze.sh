@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source "$ACTION_PATH/../common/recording.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../common/recording.sh"
 load_recording "${GBS_RECORDING:-}"
 trap cleanup_recording EXIT
 umask 077
 if [[ ! -s "$RECORDING/ready" || ! -s "$RECORDING/capture.scap" ||
-      -L "$RECORDING/ready" || -L "$RECORDING/capture.scap" ]]; then
+  -L "$RECORDING/ready" || -L "$RECORDING/capture.scap" ]]; then
   echo '::error::Run /stop in analyze mode before /analyze in this job'
   exit 1
 fi
@@ -15,7 +15,7 @@ if [[ "$EXTRACT_CHISELS" == true ]]; then
 fi
 # Detector stdout, diagnostics and parsing errors may contain raw event data.
 if [[ "$VERBOSE" == true ]]; then echo 'Replaying rules and extracting local evidence'; fi
-if ! bash "$ACTION_PATH/src/replay.sh" > /dev/null 2>&1; then
+if ! bash "$ACTION_PATH/src/replay.sh" >/dev/null 2>&1; then
   echo '::error::Local replay or extraction failed. Check the images, rules and filters.'
   exit 1
 fi

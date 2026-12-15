@@ -8,7 +8,7 @@ generate files for you to upload, and report deviations as warnings.
 | Stage                 | Give ChatGPT                                      | Get back                                                                          |
 | --------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------- |
 | 1. Collect a baseline | Working workflow YAML and repository context      | A full workflow that captures and analyzes each selected job                      |
-| 2. Generate rules     | Workflow, run URLs and reviewed summary counts   | One native Falco YAML rule file per job or distinct matrix profile                |
+| 2. Generate rules     | Workflow, run URLs and reviewed summary counts    | One native Falco YAML rule file per job or distinct matrix profile                |
 | 3. Use the rules      | Working baseline workflow and reviewed rule files | A full operational workflow with each capture replayed against its matching rules |
 
 GBS v2 deletes raw captures after same-job replay. Share only reviewed summaries and expected
