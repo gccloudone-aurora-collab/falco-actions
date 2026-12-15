@@ -1,27 +1,15 @@
 #!/usr/bin/env bash
-# Replay one recording. The caller provides a separate directory for each artifact.
+# Replay one stopped recording without forwarding detector output to the job log.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../../common/resolve_image.sh"
 
 # Resolve capture replay image
 validate_capture_log_level "$CAPTURE_LOG_LEVEL"
-if [[ "$RECORDING" == /tmp && -z "$REQUESTED_REF" && -f "$RECORDING/capture-metadata.json" ]]; then
-  REQUESTED_REF=$(jq -r '.capture_image_ref // empty' "$RECORDING/capture-metadata.json")
+if [[ -z "$REQUESTED_REF" ]]; then
+  REQUESTED_REF=$(<"$RECORDING/ready")
 fi
-ref=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
-export CAPTURE_IMAGE_REF="$ref"
-if [[ -f "$RECORDING/capture-metadata.json" ]]; then
-  recorded=$(jq -r '.capture_image_ref // empty' "$RECORDING/capture-metadata.json")
-  if [[ "$recorded" != "$ref" ]]; then
-    echo '::warning::Replay image differs from recorded capture image; verify compatibility or pass capture-image-ref from start'
-  fi
-fi
-
-# Replay detection rules
-if [ "$VERBOSE" = "true" ]; then
-  set -x
-  stat "$RECORDING"/capture.scap
-fi
+CAPTURE_IMAGE_REF=$(resolve_capture_image "$REQUESTED_REF" "$CAPTURE_IMAGE" "$CAPTURE_VERSION")
+export CAPTURE_IMAGE_REF
 
 validate_detector_level "$DETECTOR_LOG_LEVEL"
 validate_detector_level "$DETECTOR_PRIORITY"
@@ -46,12 +34,14 @@ fi
 FULL_IMAGE=$(resolve_image "$DETECTOR_IMAGE" "$DETECTOR_VERSION")
 FULL_IMAGE=$(pin_image "$FULL_IMAGE")
 
-docker run --rm --name detector \
-  -v "$RECORDING:/tmp" \
+touch "$RECORDING/detection_events.json"
+docker run --rm --network none --log-driver none \
+  -v "$RECORDING/capture.scap:/tmp/capture.scap:ro" \
+  -v "$RECORDING/detection_events.json:/tmp/detection_events.json" \
   "${mounts[@]}" \
   --entrypoint falco "$FULL_IMAGE" \
   -o "log_level=$DETECTOR_LOG_LEVEL" -o "priority=$DETECTOR_PRIORITY" \
-  -o "json_output=true" -o "file_output.enabled=true" -o "file_output.keep_alive=false" \
+  -o "stdout_output.enabled=false" -o "json_output=true" -o "file_output.enabled=true" -o "file_output.keep_alive=false" \
   -o "file_output.filename=/tmp/detection_events.json" -o "engine.kind=replay" \
   -o "engine.replay.capture_file=/tmp/capture.scap"
 
@@ -84,7 +74,7 @@ if [[ "$EXTRACT_WRITTEN_FILES" == true ]]; then
 fi
 
 # Extract processes information
-if [[ "$EXTRACT_PROCESSES" == true ]]; then
+if [[ "$EXTRACT_PROCESSES" == true || "$EXTRACT_HASHES" == true ]]; then
   PROC_FILTER='evt.type in {"execve", "execveat"} and evt.rawres == 0'
   CUSTOM_FILTERS=$(jq -r '.processes // [] | .[] | "and not (\(.condition) )"' "$FILTERS_CONFIG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
   if [ "$VERBOSE" = "true" ]; then

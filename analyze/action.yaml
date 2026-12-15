@@ -4,12 +4,6 @@ name: 'Ghost-Based Sensors - Analyze'
 description: 'Replay captured workflow activity against Falco rules and generate a security report'
 author: 'The Falco Authors'
 inputs:
-  artifact-prefix:
-    description: 'Prefix for capture and hashes artifact names. Use the same prefix for stop and analyze.'
-    default: ''
-  artifact-prefixes:
-    description: 'Analyze multiple recordings together. Supply one unique artifact prefix per line instead of artifact-prefix.'
-    default: ''
   detector-image:
     description: 'Detector OCI repository (without tag or digest)'
     default: 'falcosecurity/falco'
@@ -82,14 +76,6 @@ inputs:
   reputation-dns:
     description: 'Include DNS names in external reputation checks. Enable only for non-sensitive names.'
     default: 'false'
-  openai-model:
-    description: 'Open AI model to use for summary'
-    default: 'gpt-3.5-turbo'
-    required: false
-  openai-user-prompt:
-    description: 'Message to send to OpenAI'
-    default: ''
-    required: false
   verbose:
     description: 'Enable verbose logs'
     required: false
@@ -104,51 +90,13 @@ outputs:
 runs:
   using: 'composite'
   steps:
-    - name: Validate extraction options
-      shell: bash
-      env:
-        EXTRACT_CHISELS: ${{ inputs.extract-chisels }}
-      run: |
-        if [[ "$EXTRACT_CHISELS" == true ]]; then
-          echo '::error::extract-chisels is unsupported by the capture backend. Remove this input or set it to false.'
-          exit 1
-        fi
-
-    - name: Select recordings
-      id: recordings
-      shell: bash
-      env:
-        PREFIX: ${{ inputs.artifact-prefix }}
-        PREFIXES: ${{ inputs.artifact-prefixes }}
-        EXTRACT_HASHES: ${{ inputs.extract-hashes }}
-      run: python3 -I "$GITHUB_ACTION_PATH/src/recordings.py" select
-
-    - name: Download matrix artifacts
-      if: ${{ inputs.artifact-prefixes != '' }}
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        pattern: ${{ steps.recordings.outputs.pattern }}
-        path: ${{ steps.recordings.outputs.directory }}/artifacts
-        merge-multiple: false
-
-    - name: Download capture
-      if: ${{ inputs.artifact-prefixes == '' }}
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        name: ${{ inputs.artifact-prefix }}capture
-        path: /tmp
-
-    - name: Download hashes
-      if: ${{ inputs.artifact-prefixes == '' && inputs.extract-hashes == 'true' }}
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        name: ${{ inputs.artifact-prefix }}hashes
-        path: /tmp
-
-    - name: Replay detection rules and extract evidence
+    - name: Analyze the stopped capture and remove local evidence
       id: replay_detector
       shell: bash
       env:
+        REPUTATION_API_KEY: ${{ inputs.reputation-api-key }}
+        REPUTATION_DNS: ${{ inputs.reputation-dns }}
+        EXTRACT_CHISELS: ${{ inputs.extract-chisels }}
         CAPTURE_IMAGE: ${{ inputs.capture-image }}
         CAPTURE_VERSION: ${{ inputs.capture-version }}
         CAPTURE_LOG_LEVEL: ${{ inputs.capture-log-level }}
@@ -167,216 +115,5 @@ runs:
         EXTRACT_PROCESSES: ${{ inputs.extract-processes }}
         EXTRACT_DNS: ${{ inputs.extract-dns }}
         EXTRACT_CONTAINERS: ${{ inputs.extract-containers }}
-        RECORDINGS: ${{ steps.recordings.outputs.directory }}
         EXTRACT_HASHES: ${{ inputs.extract-hashes }}
-      run: python3 -I "$GITHUB_ACTION_PATH/src/recordings.py" replay
-
-    - name: Retrieve Job Info using GitHub API
-      shell: bash
-      env:
-        RUN_ID: ${{ github.run_id }}
-        REPO: ${{ github.repository }}
-        GITHUB_TOKEN: ${{ github.token }}
-        VERBOSE: ${{ inputs.verbose }}
-      run: |
-        # Do not trace requests containing credentials.
-        echo "Retrieving details for run_id=$RUN_ID"
-        curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" \
-          -H "Accept: application/vnd.github.v3+json" \
-          https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs > jobs.json
-
-        # Parse JSON and retrieve step info with timestamps
-        echo "Job details:"
-        jq -c '.jobs[] | {job_id: .id, job_name: .name, steps: .steps[] | {name: .name, started_at: .started_at, completed_at: .completed_at, status: .status}}' jobs.json > steps.json
-
-        if [[ "$VERBOSE" == "true" ]]; then
-          cat steps.json
-        fi
-        mv steps.json /tmp/steps.json
-
-    - name: Run reputation checks
-      id: reputation
-      if: ${{ inputs.reputation-api-key != '' || env.VT_API_KEY != '' }}
-      shell: bash
-      env:
-        REPUTATION_API_KEY: ${{ inputs.reputation-api-key || env.VT_API_KEY }}
-        ACTION_PATH: ${{ github.action_path }}
-        LOOKUP_IPS: ${{ inputs.extract-connections }}
-        LOOKUP_DNS: ${{ inputs.extract-dns == 'true' && inputs.reputation-dns == 'true' }}
-        LOOKUP_HASHES: ${{ inputs.extract-hashes }}
-      run: |
-        directory=$(mktemp -d /tmp/gbs-reputation.XXXXXXXX)
-        args=()
-        if [[ "$LOOKUP_IPS" == true ]]; then args+=(--ips /tmp/outbound.txt); fi
-        if [[ "$LOOKUP_DNS" == true ]]; then args+=(--domains /tmp/dns_extract_json.txt); fi
-        if [[ "$LOOKUP_HASHES" == true ]]; then args+=(--hashes /tmp/hashes.txt); fi
-        if python3 -I "$ACTION_PATH/src/integrations/reputation.py" --output-dir "$directory" "${args[@]}"; then
-          echo "directory=$directory" >> "$GITHUB_OUTPUT"
-        else
-          rm -rf -- "$directory"
-          echo '::warning::Reputation checks failed. Reporting original evidence.'
-        fi
-
-    - name: Install uv for reporting
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      with:
-        version: latest-known
-        require-checksums: true
-        enable-cache: false
-
-    - name: Build summary
-      shell: bash
-      env:
-        RUN_ID: ${{ github.run_id }}
-        REPO: ${{ github.repository }}
-        VERBOSE: ${{ inputs.verbose }}
-        GITHUB_TOKEN: ${{ github.token }}
-        REPUTATION_DIRECTORY: ${{ steps.reputation.outputs.directory }}
-        ACTION_PATH: ${{ github.action_path }}
-        UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/gbs-analyze-venv
-        EXTRACT_IPS: ${{ inputs.extract-connections }}
-        EXTRACT_DNS: ${{ inputs.extract-dns }}
-        EXTRACT_HASHES: ${{ inputs.extract-hashes }}
-        OPENAI_MODEL: ${{ inputs.openai-model }}
-        OPENAI_USER_PROMPT: ${{ inputs.openai-user-prompt }}
-      run: |
-        # This step may use external API credentials; never enable shell tracing.
-        extras=()
-        if ${{ env.OPENAI_API_KEY != '' }}; then
-          extras+=(--extra openai)
-        fi
-        uv sync --locked --no-default-groups --python python3 --project "$ACTION_PATH/.." "${extras[@]}"
-        report_python="$UV_PROJECT_ENVIRONMENT/bin/python"
-        echo "# Ghost-Based Sensors report" >> /tmp/report_output.md
-        if [[ -s /tmp/recordings.md ]]; then cat /tmp/recordings.md >> /tmp/report_output.md; fi
-        # Detection events
-        if [[ -s /tmp/detection_events.json ]]; then
-          echo "Printing triggered rules in Job summary"
-          echo "## Detection Events" >> /tmp/report_output.md
-          content=$("$report_python" "$GITHUB_ACTION_PATH/../common/events_to_md.py" /tmp/detection_events.json /tmp/steps.json)
-          echo "$content" >> /tmp/report_output.md
-
-          if ${{ github.event_name == 'pull_request' }}; then
-            echo "Creating PR comment with triggered signatures"
-
-            jq -s \
-              --arg url "https://github.com/$REPO/actions/runs/$RUN_ID" \
-              '{
-                body: (
-                  "## Ghost-Based Sensors report\n\n" +
-                  "**Total events:** " + (length | tostring) + "\n\n" +
-                  "| Rule | Events |\n|---|---:|\n" +
-                  (
-                    group_by(.rule)
-                    | map({rule: .[0].rule, count: length})
-                    | sort_by(-.count)
-                    | .[:20]
-                    | map("| \(.rule) | \(.count) |")
-                    | join("\n")
-                  ) +
-                  "\n\n[View full analysis report](\($url))"
-                )
-              }' /tmp/detection_events.json |
-            curl --fail-with-body --silent --show-error \
-              -X POST \
-              -H "Authorization: Bearer $GITHUB_TOKEN" \
-              -H "Content-Type: application/json" \
-              --data-binary @- \
-              "https://api.github.com/repos/$REPO/issues/${{ github.event.pull_request.number }}/comments" ||
-            echo "::warning::Unable to post security report PR comment"
-          fi
-
-        fi
-
-        # Processes
-        if [[ -s /tmp/proc.txt ]]; then
-          echo "## Processes" >> /tmp/report_output.md
-          "$report_python" "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/proc.txt >> /tmp/report_output.md
-        fi
-
-        # Written files
-        if [[ -s /tmp/files_written.txt ]]; then
-          echo "## Written Files" >> /tmp/report_output.md
-          "$report_python" "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/files_written.txt >> /tmp/report_output.md
-        fi
-
-        # Prefer this run's enriched copies, keeping the raw evidence intact.
-        report_evidence() {
-          local enabled=$1 title=$2 name=$3 file="/tmp/$3"
-          if [[ "$enabled" != true || ! -s "$file" ]]; then return 0; fi
-          if [[ -n "$REPUTATION_DIRECTORY" && -s "$REPUTATION_DIRECTORY/$name" ]]; then
-            file="$REPUTATION_DIRECTORY/$name"
-          fi
-          echo "## $title" >> /tmp/report_output.md
-          "$report_python" "$ACTION_PATH/src/json_to_md.py" "$file" >> /tmp/report_output.md
-          echo "" >> /tmp/report_output.md
-        }
-        report_evidence "$EXTRACT_IPS" "Contacted IPs" outbound.txt
-        report_evidence "$EXTRACT_DNS" "Contacted DNS Domains" dns_extract_json.txt
-
-        # Containers
-        if [[ -s /tmp/containers.txt ]]; then
-          echo "## Containers" >> /tmp/report_output.md
-          "$report_python" "$GITHUB_ACTION_PATH/src/json_to_md.py" /tmp/containers.txt >> /tmp/report_output.md
-        fi
-
-        report_evidence "$EXTRACT_HASHES" "Executable Hashes" hashes.txt
-        if [[ "$REPUTATION_DIRECTORY" == /tmp/gbs-reputation.???????? ]]; then
-          rm -rf -- "$REPUTATION_DIRECTORY"
-        fi
-
-        # If OpenAI API key is set, create a brief summary using OpenAI
-        if ${{ env.OPENAI_API_KEY != '' }}; then
-          echo "Creating Report Summary using OpenAI"
-          echo "# Report Summary" >> /tmp/report_openai.md
-          echo "Calling OpenAI APIs for summary"
-          if [[ -z "$OPENAI_USER_PROMPT" ]]; then
-            "$report_python" "$GITHUB_ACTION_PATH/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" >> /tmp/report_openai.md
-          else
-            "$report_python" "$GITHUB_ACTION_PATH/src/integrations/openai/create_summary.py" /tmp/report_output.md --model "$OPENAI_MODEL" --user_input "$OPENAI_USER_PROMPT" >> /tmp/report_openai.md
-          fi
-          echo -e "\n" >> /tmp/report_openai.md
-          cat /tmp/report_output.md >> /tmp/report_openai.md
-          mv /tmp/report_openai.md /tmp/report_output.md
-        fi
-
-        REPORT_SIZE=$(wc -c < /tmp/report_output.md)
-        SUMMARY_LIMIT=$((900 * 1024))
-
-        echo "Report size: $REPORT_SIZE bytes"
-
-        if (( REPORT_SIZE <= SUMMARY_LIMIT )); then
-          cat /tmp/report_output.md >> "$GITHUB_STEP_SUMMARY"
-        else
-          {
-            echo "# Ghost-Based Sensors report"
-            echo ""
-            if [[ -s /tmp/recordings.md ]]; then cat /tmp/recordings.md; fi
-            echo "The full security report exceeds the summary size limit."
-            echo ""
-            echo "**Report size:** $REPORT_SIZE bytes"
-            echo ""
-
-            if [[ -s /tmp/detection_events.json ]]; then
-              echo "## Detection Events"
-              echo ""
-              jq -s '
-                group_by(.rule)
-                | map({rule: .[0].rule, count: length})
-                | sort_by(-.count)
-              ' /tmp/detection_events.json |
-                jq -r '.[] | "- \(.rule): \(.count) events"'
-            fi
-
-            echo ""
-            echo "Download the full security report from the workflow artifacts."
-          } >> "$GITHUB_STEP_SUMMARY"
-        fi
-
-    - name: Upload full security report
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-      with:
-        name: security-report-${{ github.job }}-${{ github.run_attempt }}
-        path: /tmp/report_output.md
-        if-no-files-found: error
-        retention-days: 7
+      run: bash "$GITHUB_ACTION_PATH/src/analyze.sh"

@@ -24,17 +24,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Extract digest-only inputs for GBS v1.0.0
-        id: pins
-        run: |
-          echo "capture=${CAPTURE_VERSION##*@}" >> "$GITHUB_OUTPUT"
-          echo "detector=${DETECTOR_VERSION##*@}" >> "$GITHUB_OUTPUT"
-      - name: Record static tests with released GBS
+      - name: Record static tests
         id: baseline
-        uses: gccloudone-aurora-collab/ghost-based-sensors/start@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
+        uses: ./start
         with:
           mode: analyze
-          capture-version: ${{ steps.pins.outputs.capture }}
+          capture-version: ${{ env.CAPTURE_VERSION }}
       - run: bash test/test-resolve-image.sh
       - run: bash -n common/extract_evidence.sh && bash -n common/resolve_image.sh
       - name: Install uv for Python tests
@@ -51,14 +46,14 @@ jobs:
       - name: Stop recording
         id: recorded
         if: always() && steps.baseline.outcome == 'success'
-        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
+        uses: ./stop
         with:
           mode: analyze
       - name: Report baseline activity
-        if: "!cancelled() && steps.recorded.outcome == 'success'"
-        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
+        if: "always() && steps.recorded.outcome == 'success'"
+        uses: ./analyze
         with:
-          detector-version: ${{ steps.pins.outputs.detector }}
+          detector-version: ${{ env.DETECTOR_VERSION }}
           capture-image-ref: ${{ steps.baseline.outputs.capture-image-ref }}
           extract-hashes: true
           extract-written-files: true
@@ -126,7 +121,6 @@ jobs:
               "results/$source.jsonl" >> "$GITHUB_STEP_SUMMARY"
           done
 
-  # Keep synthetic evidence separate from the released recorder's artifacts.
   capture-and-analyze:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -170,67 +164,28 @@ jobs:
           /usr/bin/curl -fsS https://example.com/ -o /tmp/capture-workload-response
           sleep 3
       - uses: ./stop
+        id: stopped
         if: ${{ always() && steps.sensor.outcome == 'success' }}
         with:
           mode: analyze
-          artifact-prefix: integration-
       - uses: ./analyze
         id: analysis
+        if: always() && steps.stopped.outcome == 'success'
         with:
-          artifact-prefix: integration-
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+          custom-rule-file: test/config-files/replay.yaml
           extract-hashes: true
           extract-written-files: true
-      - name: Debug process evidence
+      - name: Verify same-job analysis and cleanup
         env:
-          IMAGE_REF: ${{ steps.image.outputs.ref }}
+          DETECTIONS: ${{ steps.analysis.outputs.detection-count }}
+          CAPTURES: ${{ steps.analysis.outputs.capture-count }}
         run: |
-          echo "=== Process evidence ==="
-          head -50 /tmp/proc.txt
-
-          echo "=== Captured executable paths ==="
-          jq -r '.["proc.exepath"]' /tmp/proc.txt | sort -u
-
-          echo "=== Touch events ==="
-          docker run --rm \
-            --user 65532:65532 \
-            --network none \
-            -v /tmp/capture.scap:/tmp/capture.scap:ro \
-            --entrypoint strato \
-            "$IMAGE_REF" \
-            -n \
-            -r /tmp/capture.scap \
-            -Y 'proc.name == "touch"' \
-            -T fields \
-            -e evt.type \
-            -e evt.rawres \
-            -e proc.name \
-            -e proc.exepath
-
-      - name: Verify capture and report contents
-        env:
-          DETECTION_COUNT: ${{ steps.analysis.outputs.detection-count }}
-        run: |
-          set -euo pipefail
-
-          test -s /tmp/capture.scap
-          test -s /tmp/report_output.md
-
-          expected=0
-          if [[ -s /tmp/detection_events.json ]]; then
-            expected=$(jq -s 'length' /tmp/detection_events.json)
-          fi
-          test "$DETECTION_COUNT" = "$expected"
-
-          jq -e '.capture_tool == "dumpcalls" and .capture_engine == "modern_bpf"' \
-            /tmp/capture-metadata.json
-
-          jq -se --arg expected "$(readlink -f /usr/bin/touch)" \
-            'any(.[]; .["proc.name"] == "touch" and .["proc.exepath"] == $expected)' \
-            /tmp/proc.txt
-
-          jq -se 'any(.[]; .["fd.name"] == "/tmp/capture-workload-evidence")' \
-            /tmp/files_written.txt
+          test "$CAPTURES" = 1
+          [[ "$DETECTIONS" =~ ^[1-9][0-9]*$ ]]
+          test -n "$GBS_RECORDING"
+          test ! -e "$GBS_RECORDING"
+          test ! -e /tmp/capture.scap
 
   live:
     strategy:
@@ -248,6 +203,7 @@ jobs:
           mode: live
       - run: sleep 5
       - uses: ./stop
+        id: stopped
         if: ${{ always() && steps.sensor.outcome == 'success' }}
         with:
           mode: live
@@ -273,7 +229,7 @@ jobs:
       - name: Read Sensitive File
         run: |
           sleep 3
-          docker run --rm --privileged ubuntu cat /etc/shadow
+          docker run --rm --privileged ubuntu cat /etc/shadow >/dev/null
           sleep 3
 
       - name: Id
@@ -425,36 +381,18 @@ jobs:
           /usr/bin/touch /tmp/matrix-evidence
           sleep 2
       - uses: ./stop
+        id: stopped
         if: always() && steps.sensor.outcome == 'success'
         with:
           mode: analyze
-          artifact-prefix: worker-${{ matrix.worker }}-
-
-  analyze-matrix:
-    needs: record
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
       - uses: ./analyze
         id: analysis
+        if: always() && steps.stopped.outcome == 'success'
         with:
-          artifact-prefixes: |
-            worker-one-
-            worker-two-
-            worker-three-
-          extract-hashes: true
-      - name: Check consolidated evidence
+          extract-written-files: true
+      - name: Verify each worker consumed its own recording
         env:
           CAPTURES: ${{ steps.analysis.outputs.capture-count }}
-          DETECTIONS: ${{ steps.analysis.outputs.detection-count }}
         run: |
-          test "$CAPTURES" = 3
-          test "$DETECTIONS" = "$(jq -s length /tmp/detection_events.json)"
-          for worker in one two three; do
-            artifact="worker-$worker-capture"
-            grep -F "$artifact" /tmp/report_output.md
-            jq -se --arg name "$artifact" 'any(.[]; .capture == $name)' /tmp/proc.txt
-          done
+          test "$CAPTURES" = 1
+          test ! -e "$GBS_RECORDING"

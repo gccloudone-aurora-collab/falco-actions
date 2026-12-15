@@ -14,13 +14,13 @@ including conditions on completed events.
 
 Copy `cicd_rules.yaml` to `.github/falco/github-runner-examples.yaml` in your repository. In a job
 that already uses Ghost-Based Sensors (GBS), start capture before checkout, run the workload, stop
-capture, then supply the file to the existing analysis step. The analysis runner needs a checkout
+capture, then supply the file to the existing analysis step. The same job needs a checkout
 that contains the rule file. This snippet assumes the start step has `id: sensor` and the stop step
 has `id: stop_sensor`.
 
 ```yaml
 - name: Replay capture with runner examples
-  if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
+  if: ${{ always() && steps.stop_sensor.outcome == 'success' }}
   uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
   with:
     capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
@@ -110,8 +110,8 @@ docker run --rm --entrypoint falco \
   -o engine.replay.capture_file=/capture.scap -o json_output=true
 ```
 
-Then run the action with the same rule file to check the combined rules, job summary, and report
-artifact. Confirm at least one expected match and one expected non-match per rule you adopt. A
+Then run the action with the same rule file to check the combined rules, job summary and detection
+count. Confirm at least one expected match and one expected non-match per rule you adopt. A
 harmless positive test for the search rule is a workflow step running
 `grep -F ghp_ /dev/null || true`. A negative control is the same command searching for
 `build_finished`. Neither test requires credentials. For write rules, use a disposable repository

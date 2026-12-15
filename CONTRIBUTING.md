@@ -29,10 +29,8 @@ Use `uv add PACKAGE` for a core dependency or `uv add --optional openai PACKAGE`
 After manually editing `pyproject.toml`, run `uv lock` and commit both files. Use `uv lock --check`
 to verify the lockfile is current.
 
-The actions sync from their own repository root with `--locked` and use dedicated virtual
-environments under the runner's temporary directory. Analyze selects the `openai` extra when
-`OPENAI_API_KEY` is set; live reporting installs only the core dependencies. Scripts continue to run
-from the checkout using the corresponding environment's Python interpreter.
+Live reporting installs core dependencies with `uv sync --locked`. Local replay uses the Python
+standard library. The standalone AI summary CLI is never invoked by the analyze action.
 
 ## Formatting
 
