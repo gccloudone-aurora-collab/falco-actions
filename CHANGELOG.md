@@ -1,5 +1,16 @@
 # Changelog
 
+## [4.0.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.2.1...v4.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **analyze:** Rename custom-rule-file to policy-file in Analyze steps. The old input is no longer recognized.
+
+### Features
+
+* **analyze:** replace custom-rule-file with policy-file and support HTTPS rules ([#91](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/91)) ([d96aca6](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/d96aca6936874bfbc894eb26dc5dc3cb88d5143b))
+
 ## [3.2.1](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.2.0...v3.2.1) (2026-12-16)
 
 
