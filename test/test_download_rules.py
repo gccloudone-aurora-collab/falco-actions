@@ -38,7 +38,7 @@ class DownloadTests(unittest.TestCase):
         for url in (
             "http://example.org",
             "file:///tmp/example",
-            "https://user:pass@example.org",
+            "https://user@example.org",
             "https:///empty",
             URL + "#fragment",
             URL + "\n",

@@ -73,8 +73,8 @@ and skip candidate builds.
 
 ## Migration
 
-When upgrading from v3, rename the Analyze rule file input to `policy-file`. The previous
-input is no longer recognized. Local paths still work without a digest.
+When upgrading from v3, rename the Analyze rule file input to `policy-file`. The previous input is
+no longer recognized. Local paths still work without a digest.
 
 SCAP can contain credentials, environment variables and payload bytes. Run all three actions in the
 **same job**, including every matrix worker and cleanup job. Pin all three to the same reviewed
@@ -112,8 +112,8 @@ commit. Use trusted actions and rule files. See the [matrix test](.github/workfl
 
 - Remove `artifact-prefix`, `artifact-prefixes`, capture downloads and separate replay jobs. Replace
   any v1 stop step too. It uploads before same-job analysis can intervene.
-- Remove `mode` from both steps. Falco live mode has been removed. Move `detector-*`,
-  `policy-file` and `cicd-rules` from `/start` to `/analyze`. Use `/protect` for enforcement.
+- Remove `mode` from both steps. Falco live mode has been removed. Move `detector-*`, `policy-file`
+  and `cicd-rules` from `/start` to `/analyze`. Use `/protect` for enforcement.
 - Remove image overrides from `/stop` and capture version, repository and log level from `/analyze`.
   Remove the obsolete `extract-chisels` input.
 - Forward only counts to downstream jobs. `capture-count` is 1 on success. `detection-count`
@@ -123,12 +123,12 @@ commit. Use trusted actions and rule files. See the [matrix test](.github/workfl
 
 ### Detection rules
 
-Analyze and Protect both accept `policy-file` and `policy-sha256`. Analyze takes Falco rules
-and Protect takes a Tetragon policy.
+Analyze and Protect both accept `policy-file` and `policy-sha256`. Analyze takes Falco rules and
+Protect takes a Tetragon policy.
 
-Use a local path or a direct HTTPS URL. For a public rule file,
-pin the URL to a reviewed commit. Keep the URL and optional digest under trusted workflow
-control. Avoid untrusted pull request inputs.
+Use a local path or a direct HTTPS URL. For a public rule file, pin the URL to a reviewed commit.
+Keep the URL and optional digest under trusted workflow control. Avoid untrusted pull request
+inputs.
 
 ```yaml
 - uses: ./analyze
@@ -138,12 +138,11 @@ control. Avoid untrusted pull request inputs.
     policy-sha256: ${{ vars.DETECTION_RULES_SHA256 }}
 ```
 
-The commit SHA selects the revision. For an optional file integrity check, set
-`policy-sha256` to the 64 hexadecimal characters from
-`sha256sum checkout.yaml`. This input applies only to URLs. Analyze downloads once after
-Stop without credentials or redirects. The server must return HTTP 200 and a nonempty file
-of at most 1 MiB within 15 seconds. Download or digest failures stop analysis. The file
-stays in the private recording directory until cleanup. Falco replay remains offline.
+The commit SHA selects the revision. For an optional file integrity check, set `policy-sha256` to
+the 64 hexadecimal characters from `sha256sum checkout.yaml`. This input applies only to URLs.
+Analyze downloads once after Stop without credentials or redirects. The server must return HTTP 200
+and a nonempty file of at most 1 MiB within 15 seconds. Download or digest failures stop analysis.
+The file stays in the private recording directory until cleanup. Falco replay remains offline.
 
 ### Job summary
 
@@ -203,8 +202,8 @@ For detailed container reports, GBS accepts 12- or 64-character hexadecimal IDs 
 ignores host cgroups such as `system.slice`. It fills missing fields for up to 256 IDs using the
 runner's Docker event history during the capture and targeted container inspections. It requests
 only IDs, names, image references and the informational GBS image-tag label. GBS keeps the
-configured tag separately while continuing to execute the immutable digest reference.
-No Docker socket is mounted in the sensor. Counts-only mode skips these lookups.
+configured tag separately while continuing to execute the immutable digest reference. No Docker
+socket is mounted in the sensor. Counts-only mode skips these lookups.
 
 Docker retains limited event history. Removed containers, BuildKit workers and other runtimes may
 still have missing fields. A digest-only reference has no tag unless GBS preserved its configured

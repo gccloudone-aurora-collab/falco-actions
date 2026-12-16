@@ -34,9 +34,9 @@ analysis step before replay. Add a workflow decision based on your own named fin
 should fail on drift. Replay after publication can flag an unexpected push after it happened.
 
 For distinct jobs, copy and tailor the file as `.github/falco/<job-id>.yaml`, then use
-`policy-file: ${{ github.workspace }}/.github/falco/${{ github.job }}.yaml`. Each copy must
-include the macros its rules reference. Use a trusted rule revision when evaluating a workload that
-can alter the checkout.
+`policy-file: ${{ github.workspace }}/.github/falco/${{ github.job }}.yaml`. Each copy must include
+the macros its rules reference. Use a trusted rule revision when evaluating a workload that can
+alter the checkout.
 
 ## What to keep for each job
 
