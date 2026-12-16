@@ -11,7 +11,7 @@ permissions:
 
 env:
   # renovate: datasource=docker depName=ghcr.io/gccloudone-aurora-collab/strato-core
-  CAPTURE_VERSION: '1.0.0-r7@sha256:105c2fcc61aec047ab26245fdfdc56221598464d600883697175fbaaf90de60f'
+  CAPTURE_VERSION: '1.0.0-r9@sha256:58c54af6ff7f29502bdef9d0367b17a0bf91fbb555244a1071871d43570cc7ff'
   # renovate: datasource=docker depName=falcosecurity/falco
   DETECTOR_VERSION: '0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e'
 
@@ -163,13 +163,17 @@ jobs:
           echo "GBS_TEST_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-test.cid")" >> "$GITHUB_ENV"
           docker run --rm --name gbs-pinned-test --cidfile "$RUNNER_TEMP/gbs-pinned.cid" \
             --label ghost-based-sensors.image-tag=pr "$IMAGE_REF" --version
-          echo "GBS_PINNED_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-pinned.cid")" >> "$GITHUB_ENV"
-          echo "GBS_PINNED_REPO=${IMAGE_REF%@*}" >> "$GITHUB_ENV"
-          echo "GBS_PINNED_DIGEST=${IMAGE_REF##*@}" >> "$GITHUB_ENV"
+          {
+            echo "GBS_PINNED_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-pinned.cid")"
+            echo "GBS_PINNED_REPO=${IMAGE_REF%@*}"
+            echo "GBS_PINNED_DIGEST=${IMAGE_REF##*@}"
+          } >> "$GITHUB_ENV"
       - name: Generate evidence
         run: |
           /usr/bin/touch /tmp/capture-workload-evidence
           /usr/bin/curl -fsS https://example.com/ -o /tmp/capture-workload-response
+          fixture=$(sudo python3 -I test/network_fixture.py)
+          printf '%s\n' "$fixture" > "$RUNNER_TEMP/gbs-network.json"
           sleep 3
       - uses: ./stop
         id: stopped
@@ -179,9 +183,11 @@ jobs:
         run: |
           jq -e 'select(.file["fd.name"] == "/tmp/capture-workload-evidence") | true' "$GBS_RECORDING/evidence.jsonl" >/dev/null
           jq -e 'select(.process["proc.name"] == "curl") | true' "$GBS_RECORDING/evidence.jsonl" >/dev/null
-      - name: Verify all five container fields in the rendered summary
+      - name: Verify container and network fields in the rendered summary
         env:
           EXTRACT_CONTAINERS: 'true'
+          EXTRACT_CONNECTIONS: 'true'
+          EXTRACT_DNS: 'true'
           REPORT_DETAILS: 'true'
         run: |
           # Render from the real evidence before Analyze consumes the recording.
@@ -202,6 +208,7 @@ jobs:
             "$GBS_PINNED_ID" "$GBS_PINNED_REPO" "$GBS_PINNED_DIGEST"
           grep -Fxq "$expected" "$GITHUB_STEP_SUMMARY"
           if grep -Fq "\`system.slice\`" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
+          python3 -I test/network_fixture.py verify "$RECORDING" "$RUNNER_TEMP/gbs-network.json"
       - uses: ./analyze
         id: analysis
         if: always() && steps.stopped.outcome == 'success'

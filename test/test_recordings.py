@@ -159,7 +159,7 @@ fi
     def test_counts_only_suppresses_indicator_details(self):
         self.assertEqual(self.analyze(REPORT_DETAILS="false").returncode, 0)
         report = (self.root / "summary").read_text()
-        self.assertIn("Contacted IPs: 1", report)
+        self.assertIn("Legacy network observations (groups): 1", report)
         for value in ("1.1.1.1", "curl", "/tmp/marker", "example.com", "worker"):
             self.assertNotIn(value, report)
 

@@ -10,10 +10,11 @@ import sys
 from pathlib import Path
 
 PROCESS = ("proc.name", "proc.exepath", "user.name")
+NETWORK = ("fd.sip", "fd.sport", "fd.l4proto", "proc.pid", *PROCESS, "timestamp_ns")
 FIELDS = {
     "process": (*PROCESS, "proc.aname.1", "proc.aexepath.1"),
     "file": ("fd.name", *PROCESS, "proc.aexepath.1"),
-    "connection": ("fd.sip", "fd.sport", *PROCESS),
+    "connection": (*NETWORK, "evt.type", "evt.rawres", "result", "dns.domain"),
     "container": (
         "container.id",
         "container.name",
@@ -21,7 +22,7 @@ FIELDS = {
         "container.image.tag",
         "container.image.digest",
     ),
-    "dns": ("domain",),
+    "dns": (*NETWORK, "domain", "answer", "ttl"),
 }
 FILES = {
     "process": ("EXTRACT_PROCESSES", "proc.txt"),
@@ -100,6 +101,61 @@ def exclusions(config):
     return result
 
 
+def network_address(value):
+    if not isinstance(value, str) or "%" in value:
+        return None
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    return None if address.is_unspecified or address.is_multicast else str(address)
+
+
+def network_integer(value, minimum, maximum):
+    # libsinsp may serialize numeric fields as either strings or integers.
+    if type(value) is int or (isinstance(value, str) and re.fullmatch(r"-?[0-9]{1,20}", value)):
+        number = int(value)
+        if minimum <= number <= maximum:
+            return number
+    return None
+
+
+def network_domain(value):
+    if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,253}", value):
+        return value.lower()
+    return None
+
+
+def project_network(kind, row):
+    row["fd.sip"] = network_address(row["fd.sip"])
+    row["fd.sport"] = network_integer(row["fd.sport"], 1, 65535)
+    row["proc.pid"] = network_integer(row["proc.pid"], 1, 2**31 - 1)
+    row["timestamp_ns"] = network_integer(row["timestamp_ns"], 1, 2**63 - 1)
+    protocol = row["fd.l4proto"]
+    row["fd.l4proto"] = protocol if protocol in ("tcp", "udp") else None
+    if kind == "connection":
+        if not row["fd.sip"] or not row["fd.sport"]:
+            return None
+        # Old schema-1 producers lack protocol and outcome. Never infer success.
+        event = row["evt.type"]
+        row["evt.type"] = event if event in ("connect", "sendto", "sendmsg", "sendmmsg") else None
+        row["evt.rawres"] = network_integer(row["evt.rawres"], -(2**63), 2**63 - 1)
+        result = row["result"]
+        row["result"] = result if result in ("success", "pending", "failed") else "unknown"
+        if not row["fd.l4proto"] or row["evt.rawres"] is None or not row["evt.type"]:
+            row["result"] = "unknown"
+        row["dns.domain"] = (
+            network_domain(row["dns.domain"]) if os.getenv("EXTRACT_DNS") == "true" else None
+        )
+    else:
+        row["domain"] = network_domain(row["domain"])
+        if not row["domain"]:
+            return None
+        row["answer"] = network_address(row["answer"])
+        row["ttl"] = network_integer(row["ttl"], 0, 2**32 - 1) if row["answer"] else None
+    return row
+
+
 def project(kind, source):
     row = {}
     for field in FIELDS[kind]:
@@ -108,13 +164,8 @@ def project(kind, source):
         if value is not None and type(value) not in (str, int):
             raise ValueError("Invalid metadata")
         row[field] = None if value in ("", "<NA>", "N/A") else value
-    if kind == "connection":
-        if not row["fd.sip"]:
-            return None
-        address = ipaddress.ip_address(row["fd.sip"])
-        if not address.is_global or address.is_multicast:
-            return None
-        row["fd.sip"] = str(address)
+    if kind in ("connection", "dns"):
+        return project_network(kind, row)
     # The plugin can also return host cgroup names such as system.slice.
     if kind == "container" and (
         not isinstance(row["container.id"], str)
@@ -128,11 +179,6 @@ def project(kind, source):
             row["container.image.tag"] = None
         if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
             row["container.image.digest"] = None
-    if kind == "dns":
-        domain = row["domain"]
-        if not domain or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,253}", domain):
-            return None
-        row["domain"] = domain.lower()
     return row if any(row.values()) else None
 
 
@@ -269,10 +315,25 @@ def prepare(directory, config):
             db.execute("INSERT INTO evidence VALUES ('container', ?)", (json.dumps(row),))
         for kind in enabled:
             with (directory / FILES[kind][1]).open("x", encoding="utf-8") as output:
-                for (data,) in db.execute(
-                    "SELECT data FROM evidence WHERE kind=? ORDER BY data", (kind,)
-                ):
-                    print(data, file=output)
+                if kind in ("connection", "dns"):
+                    # Exact duplicate records are already removed. Group by the
+                    # remaining metadata, retaining observation count and time range.
+                    query = """
+                        SELECT json_remove(data, '$.timestamp_ns'), count(*),
+                            min(json_extract(data, '$.timestamp_ns')),
+                            max(json_extract(data, '$.timestamp_ns'))
+                        FROM evidence WHERE kind=?
+                        GROUP BY 1 ORDER BY 1
+                    """
+                    for data, count, first, last in db.execute(query, (kind,)):
+                        row = json.loads(data)
+                        row.update(observations=count, first_seen_ns=first, last_seen_ns=last)
+                        print(json.dumps(row), file=output)
+                else:
+                    for (data,) in db.execute(
+                        "SELECT data FROM evidence WHERE kind=? ORDER BY data", (kind,)
+                    ):
+                        print(data, file=output)
     finally:
         db.close()
         (directory / "metadata.db").unlink(missing_ok=True)
