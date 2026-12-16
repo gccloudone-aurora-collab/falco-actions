@@ -120,7 +120,11 @@ commit. Use trusted actions and rule files. See the [matrix test](.github/workfl
 
 ### Remote detection rules
 
-Use `custom-rule-file` with a local path or a direct HTTPS URL. For a public rule file,
+Analyze and Protect both accept `policy-file` and `policy-sha256`. Analyze takes Falco rules
+and Protect takes a Tetragon policy. Analyze still accepts `custom-rule-file` as an alias.
+Specify only one file input per step.
+
+Use a local path or a direct HTTPS URL. For a public rule file,
 pin the URL to a reviewed commit. Keep the URL and optional digest under trusted workflow
 control. Avoid untrusted pull request inputs.
 
@@ -128,10 +132,12 @@ control. Avoid untrusted pull request inputs.
 - uses: ./analyze
   if: always() && steps.stopped.outcome == 'success'
   with:
-    custom-rule-file: https://raw.githubusercontent.com/ORG/REPO/COMMIT_SHA/.github/gbs/detection/checkout.yaml
+    policy-file: https://raw.githubusercontent.com/ORG/REPO/COMMIT_SHA/.github/gbs/detection/checkout.yaml
+    policy-sha256: ${{ vars.DETECTION_RULES_SHA256 }}
 ```
 
-For an integrity check, set `custom-rule-sha256` to the 64 hexadecimal characters from
+The commit SHA selects the revision. For an optional file integrity check, set
+`policy-sha256` to the 64 hexadecimal characters from
 `sha256sum checkout.yaml`. This input applies only to URLs. Analyze downloads once after
 Stop without credentials or redirects. The server must return HTTP 200 and a nonempty file
 of at most 1 MiB within 15 seconds. Download or digest failures stop analysis. The file

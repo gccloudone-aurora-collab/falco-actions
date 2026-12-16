@@ -13,6 +13,12 @@ if [[ -n "${REQUESTED_REF:-}" && "$REQUESTED_REF" != "$(<"$RECORDING/ready")" ]]
   echo '::error::Capture image reference does not match /start'
   exit 1
 fi
+if [[ -n "${POLICY_FILE:-}" && -n "${CUSTOM_RULE_FILE:-}" ]]; then
+  echo '::error::Specify only one of policy-file and custom-rule-file'
+  exit 1
+fi
+export CUSTOM_RULE_FILE="${POLICY_FILE:-${CUSTOM_RULE_FILE:-}}"
+
 # Resolve remote rules inside the cleanup trap, before offline replay.
 if [[ ${CUSTOM_RULE_FILE:-} =~ ^[a-zA-Z][a-zA-Z0-9+.-]*: ]]; then
   if ! timeout 15s python3 -I "$ACTION_PATH/src/download_rules.py" 2>/dev/null; then
@@ -20,8 +26,8 @@ if [[ ${CUSTOM_RULE_FILE:-} =~ ^[a-zA-Z][a-zA-Z0-9+.-]*: ]]; then
     exit 1
   fi
   export CUSTOM_RULE_FILE="$RECORDING/custom_rules.yaml"
-elif [[ -n "${CUSTOM_RULE_SHA256:-}" ]]; then
-  echo '::error::custom-rule-sha256 requires an HTTPS custom-rule-file'
+elif [[ -n "${POLICY_SHA256:-}" ]]; then
+  echo '::error::policy-sha256 requires an HTTPS policy-file'
   exit 1
 fi
 if [[ "$FILTERS_CONFIG" == src/filters.config ]]; then

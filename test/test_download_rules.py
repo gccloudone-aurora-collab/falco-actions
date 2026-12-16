@@ -98,10 +98,14 @@ class AnalyzeTests(unittest.TestCase):
             local.write_bytes(RULES)
             recording = root / "gbs.123456789abc"
             remote = recording / "custom_rules.yaml"
-            for source, digest, expected in (
-                (str(local), "", local),
-                (URL, "", remote),
-                (str(local), "a" * 64, None),
+            for source, legacy, digest, expected in (
+                (str(local), "", "", local),
+                ("", str(local), "", local),
+                (URL, "", "", remote),
+                (URL, "", hashlib.sha256(b"ok").hexdigest(), remote),
+                (URL, str(local), "", None),
+                (str(local), "", "a" * 64, None),
+                ("", "", "a" * 64, None),
             ):
                 recording.mkdir()
                 for name in ("ready", "capture.scap", "evidence.jsonl"):
@@ -112,8 +116,9 @@ class AnalyzeTests(unittest.TestCase):
                     RUNNER_TEMP=tmp,
                     GBS_RECORDING=str(recording),
                     ACTION_PATH=str(action),
-                    CUSTOM_RULE_FILE=source,
-                    CUSTOM_RULE_SHA256=digest,
+                    POLICY_FILE=source,
+                    CUSTOM_RULE_FILE=legacy,
+                    POLICY_SHA256=digest,
                     REQUESTED_REF="",
                     FILTERS_CONFIG="",
                     EXTRACT_HASHES="false",

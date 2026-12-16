@@ -20,10 +20,14 @@ inputs:
     description: 'Load bundled CI/CD rules during replay'
     default: 'true'
   custom-rule-file:
+    description: 'Legacy alias for policy-file. Specify only one.'
+    default: ''
+    required: false
+  policy-file:
     description: 'Local file or direct HTTPS URL to trusted Falco rules'
     default: ''
     required: false
-  custom-rule-sha256:
+  policy-sha256:
     description: 'Optional SHA-256 of the remote custom rule file'
     default: ''
     required: false
@@ -97,7 +101,8 @@ runs:
         REQUESTED_REF: ${{ inputs.capture-image-ref }}
         ACTION_PATH: ${{ github.action_path }}
         VERBOSE: ${{ inputs.verbose }}
-        CUSTOM_RULE_SHA256: ${{ inputs.custom-rule-sha256 }}
+        POLICY_FILE: ${{ inputs.policy-file }}
+        POLICY_SHA256: ${{ inputs.policy-sha256 }}
         CUSTOM_RULE_FILE: ${{ inputs.custom-rule-file }}
         DETECTOR_VERSION: ${{ inputs.detector-version }}
         DETECTOR_IMAGE: ${{ inputs.detector-image }}
