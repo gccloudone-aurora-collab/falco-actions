@@ -6,6 +6,8 @@ import os
 import re
 import sys
 from collections import Counter
+from datetime import datetime, timezone
+from itertools import chain
 from pathlib import Path
 
 # A separate byte budget keeps large file lists from crowding out other sections.
@@ -13,11 +15,43 @@ TABLE_BYTES = 110 * 1024
 MAX_ROWS = 500
 SECTIONS = {
     "outbound.txt": (
-        "Contacted IPs",
+        "Outbound network observations (groups)",
         "EXTRACT_CONNECTIONS",
-        ("fd.sip", "fd.sport", "proc.name", "proc.exepath", "user.name"),
+        (
+            "fd.sip",
+            "fd.sport",
+            "dns.domain",
+            "fd.l4proto",
+            "result",
+            "evt.type",
+            "evt.rawres",
+            "proc.pid",
+            "proc.name",
+            "proc.exepath",
+            "user.name",
+            "observations",
+            "First seen (UTC)",
+            "Last seen (UTC)",
+        ),
     ),
-    "dns_extract_json.txt": ("Contacted DNS Domains", "EXTRACT_DNS", ("domain",)),
+    "dns_extract_json.txt": (
+        "DNS response observations (groups)",
+        "EXTRACT_DNS",
+        (
+            "domain",
+            "answer",
+            "ttl",
+            "fd.sip",
+            "fd.sport",
+            "proc.pid",
+            "proc.name",
+            "proc.exepath",
+            "user.name",
+            "observations",
+            "First seen (UTC)",
+            "Last seen (UTC)",
+        ),
+    ),
     "containers.txt": (
         "Containers",
         "EXTRACT_CONTAINERS",
@@ -111,6 +145,26 @@ def section(title, columns, records, detailed):
         if verdicts[verdict]:
             lines.append(f"- Reputation ({verdict}): {verdicts[verdict]}")
     return [*lines, ""]
+
+
+def utc_time(value):
+    if type(value) is not int:
+        return None
+    seconds, nanos = divmod(value, 1_000_000_000)
+    date = datetime.fromtimestamp(seconds, tz=timezone.utc)
+    return f"{date:%Y-%m-%d %H:%M:%S}.{nanos:09d}Z"
+
+
+def network_rows(path, protocol=None):
+    for row in rows(path):
+        if protocol == "legacy":
+            if row.get("fd.l4proto") in ("tcp", "udp"):
+                continue
+        elif protocol and row.get("fd.l4proto") != protocol:
+            continue
+        row["First seen (UTC)"] = utc_time(row.get("first_seen_ns"))
+        row["Last seen (UTC)"] = utc_time(row.get("last_seen_ns"))
+        yield row
 
 
 def metadata(fields, key):
@@ -209,7 +263,32 @@ def summary(directory):
         if enriched.exists():
             path = enriched
             columns += REPUTATION
-        lines.extend(section(title, columns, rows(path), detailed))
+        if filename == "outbound.txt":
+            lines.extend(
+                [
+                    "Network counts are groups of distinct observations, not unique IPs. "
+                    "Success means the syscall succeeded, not that application data was transferred. "
+                    "Pending is not an established connection. DNS names are capture-time associations, "
+                    "not verified service identities.",
+                    "",
+                ]
+            )
+            for protocol, label in (
+                ("tcp", "Outbound TCP connection observations (groups)"),
+                ("udp", "Outbound UDP observations (groups)"),
+                ("legacy", "Legacy network observations (groups)"),
+            ):
+                records = network_rows(path, protocol)
+                if protocol == "legacy":
+                    first = next(records, None)
+                    if first is None:
+                        continue
+                    records = chain((first,), records)
+                lines.extend(section(label, columns, records, detailed))
+        elif filename == "dns_extract_json.txt":
+            lines.extend(section(title, columns, network_rows(path), detailed))
+        else:
+            lines.extend(section(title, columns, rows(path), detailed))
 
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as report:
         print("\n".join(lines), file=report)

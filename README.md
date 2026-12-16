@@ -149,15 +149,28 @@ output: >
 | Report                                                     | Input                   | Default |
 | ---------------------------------------------------------- | ----------------------- | ------- |
 | Matched rules, frequency, priority and first event         | Always included         | On      |
-| Public IPs, server ports and initiating processes          | `extract-connections`   | On      |
-| DNS questions seen in UDP responses                        | `extract-dns`           | On      |
+| Outbound TCP/UDP endpoints, outcomes, processes and timing | `extract-connections`   | On      |
+| UDP DNS responses, answers, TTLs and requesting processes  | `extract-dns`           | On      |
 | Container IDs, names, repositories, tags and digests       | `extract-containers`    | On      |
 | Successful executions, parent processes and users          | `extract-processes`     | On      |
 | Files opened for writing and the responsible processes     | `extract-written-files` | Off     |
 | SHA-256 of executables still available at analysis time    | `extract-hashes`        | Off     |
 
 The extraction switches control reporting and enrichment. Capture-time evidence is collected before
-these switches are applied. A connection attempt does not establish successful transfer.
+these switches are applied. Network reports group observations by endpoint, process, protocol,
+syscall, outcome and captured DNS association. Counts are groups, not unique IPs; each row shows
+the number of distinct observations and first/last UTC timestamps. TCP success is a successful
+connect syscall, pending is non-blocking initiation, and UDP success is a successful syscall,
+not proof of delivery. Private and loopback unicast endpoints are included; external reputation
+checks still submit only eligible public IPs. Older capture images lack the new fields and are
+shown as legacy observations with unknown outcomes. Port zero and unspecified endpoints are excluded.
+
+DNS reports include the resolver endpoint, question, observed address, TTL and process metadata
+when available. Strato Core r9 correlates DNS responses with subsequent connections only for the
+same process and an unambiguous, unexpired answer. Missing or ambiguous associations remain blank.
+DNS names are not authenticated service identities. Disabling `extract-dns` also hides correlated
+names from the network report. No additional SCAP read, DNS lookup, payload or command-line capture
+is introduced by reporting.
 
 For detailed container reports, GBS accepts 12- or 64-character hexadecimal IDs from capture and
 ignores host cgroups such as `system.slice`. It fills missing fields for up to 256 IDs using the
