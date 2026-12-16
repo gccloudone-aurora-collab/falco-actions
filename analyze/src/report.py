@@ -264,15 +264,13 @@ def summary(directory):
             path = enriched
             columns += REPUTATION
         if filename == "outbound.txt":
-            lines.extend(
-                [
-                    "Network counts are groups of distinct observations, not unique IPs. "
-                    "Success means the syscall succeeded, not that application data was transferred. "
-                    "Pending is not an established connection. DNS names are capture-time associations, "
-                    "not verified service identities.",
-                    "",
-                ]
+            lines.append(
+                "Network counts are groups of distinct observations, not unique IPs. "
+                "Success means the syscall succeeded, not that application data was transferred. "
+                "Pending is not an established connection. DNS names are capture-time associations, "
+                "not verified service identities."
             )
+            lines.append("")
             for protocol, label in (
                 ("tcp", "Outbound TCP connection observations (groups)"),
                 ("udp", "Outbound UDP observations (groups)"),

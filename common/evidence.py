@@ -320,8 +320,8 @@ def prepare(directory, config):
                     # remaining metadata, retaining observation count and time range.
                     query = """
                         SELECT json_remove(data, '$.timestamp_ns'), count(*),
-                               min(json_extract(data, '$.timestamp_ns')),
-                               max(json_extract(data, '$.timestamp_ns'))
+                            min(json_extract(data, '$.timestamp_ns')),
+                            max(json_extract(data, '$.timestamp_ns'))
                         FROM evidence WHERE kind=?
                         GROUP BY 1 ORDER BY 1
                     """

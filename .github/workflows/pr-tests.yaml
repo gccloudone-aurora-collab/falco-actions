@@ -163,14 +163,17 @@ jobs:
           echo "GBS_TEST_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-test.cid")" >> "$GITHUB_ENV"
           docker run --rm --name gbs-pinned-test --cidfile "$RUNNER_TEMP/gbs-pinned.cid" \
             --label ghost-based-sensors.image-tag=pr "$IMAGE_REF" --version
-          echo "GBS_PINNED_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-pinned.cid")" >> "$GITHUB_ENV"
-          echo "GBS_PINNED_REPO=${IMAGE_REF%@*}" >> "$GITHUB_ENV"
-          echo "GBS_PINNED_DIGEST=${IMAGE_REF##*@}" >> "$GITHUB_ENV"
+          {
+            echo "GBS_PINNED_ID=$(cut -c1-12 "$RUNNER_TEMP/gbs-pinned.cid")"
+            echo "GBS_PINNED_REPO=${IMAGE_REF%@*}"
+            echo "GBS_PINNED_DIGEST=${IMAGE_REF##*@}"
+          } >> "$GITHUB_ENV"
       - name: Generate evidence
         run: |
           /usr/bin/touch /tmp/capture-workload-evidence
           /usr/bin/curl -fsS https://example.com/ -o /tmp/capture-workload-response
-          sudo python3 -I test/network_fixture.py > "$RUNNER_TEMP/gbs-network.json"
+          fixture=$(sudo python3 -I test/network_fixture.py)
+          printf '%s\n' "$fixture" > "$RUNNER_TEMP/gbs-network.json"
           sleep 3
       - uses: ./stop
         id: stopped
