@@ -62,7 +62,7 @@ jobs:
         with:
           report-details: ${{ !inputs.quiet-report }}
           cicd-rules: ${{ !inputs.custom-config }}
-          custom-rule-file: ${{ inputs.custom-config && 'rules/cicd_rules.yaml' || '' }}
+          policy-file: ${{ inputs.custom-config && 'rules/cicd_rules.yaml' || '' }}
           filters-config: ${{ inputs.custom-config && 'test/config-files/filters_test.config' ||
             'src/filters.config' }}
           extract-written-files: ${{ !inputs.custom-config }}

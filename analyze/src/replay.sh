@@ -6,12 +6,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../common/resolve_image.sh"
 validate_detector_level "$DETECTOR_LOG_LEVEL"
 validate_detector_level "$DETECTOR_PRIORITY"
 mounts=()
-if [[ -n "$CUSTOM_RULE_FILE" ]]; then
-  [[ -f "$CUSTOM_RULE_FILE" ]] || {
+if [[ -n "${POLICY_FILE:-}" ]]; then
+  [[ -f "$POLICY_FILE" ]] || {
     echo '::error::Custom detection rule file not found'
     exit 1
   }
-  mounts+=(-v "$(realpath "$CUSTOM_RULE_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
+  mounts+=(-v "$(realpath "$POLICY_FILE"):/etc/falco/rules.d/custom_rules.yaml:ro")
 fi
 if [[ "$DEFAULT_CI_CD_RULES" == true ]]; then
   mounts+=(-v "$ACTION_PATH/../rules/cicd_rules.yaml:/etc/falco/rules.d/cicd_rules.yaml:ro")

@@ -214,7 +214,7 @@ jobs:
         if: always() && steps.stopped.outcome == 'success'
         with:
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
-          custom-rule-file: test/config-files/replay.yaml
+          policy-file: test/config-files/replay.yaml
           extract-hashes: true
           extract-written-files: true
       - name: Verify same-job analysis and cleanup
