@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.1](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.2.0...v3.2.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **analyze:** report container names, image tags and immutable digests ([#67](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/67)) ([8f174ad](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/8f174ad74d895a2da41f9f933a37541a233e18ac)), closes [#85](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/85)
+* improve network and DNS evidence summaries ([#88](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/issues/88)) ([c49a262](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/commit/c49a262be78f9f5c159dae78bbf051394dc3b0f1))
+
 ## [3.2.0](https://github.com/gccloudone-aurora-collab/ghost-based-sensors/compare/v3.1.1...v3.2.0) (2026-12-15)
 
 
