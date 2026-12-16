@@ -118,6 +118,25 @@ commit. Use trusted actions and rule files. See the [matrix test](.github/workfl
   analysis is incomplete. For matrices, summarize each worker separately to avoid overwriting
   identically named job outputs.
 
+### Remote detection rules
+
+Use `custom-rule-file` with a local path or a direct HTTPS URL. For a public rule file,
+pin the URL to a reviewed commit. Keep the URL and optional digest under trusted workflow
+control. Avoid untrusted pull request inputs.
+
+```yaml
+- uses: ./analyze
+  if: always() && steps.stopped.outcome == 'success'
+  with:
+    custom-rule-file: https://raw.githubusercontent.com/ORG/REPO/COMMIT_SHA/.github/gbs/detection/checkout.yaml
+```
+
+For an integrity check, set `custom-rule-sha256` to the 64 hexadecimal characters from
+`sha256sum checkout.yaml`. This input applies only to URLs. Analyze downloads once after
+Stop without credentials or redirects. The server must return HTTP 200 and a nonempty file
+of at most 1 MiB within 15 seconds. Download or digest failures stop analysis. The file
+stays in the private recording directory until cleanup. Falco replay remains offline.
+
 ### Job summary
 
 Tables start collapsed. Select a section title to expand its table. Counts and reputation totals
