@@ -89,7 +89,7 @@ class AnalyzeTests(unittest.TestCase):
                 "pathlib.Path(os.environ['RECORDING'], 'custom_rules.yaml').write_text('ok')\n"
             )
             (src / "replay.sh").write_text(
-                'test "$CUSTOM_RULE_FILE" = "$EXPECTED" && test -s "$CUSTOM_RULE_FILE"\n'
+                'test "$POLICY_FILE" = "$EXPECTED" && test -s "$POLICY_FILE"\n'
             )
             docker = root / "docker"
             docker.write_text("#!/bin/sh\nexit 0\n")
@@ -98,14 +98,12 @@ class AnalyzeTests(unittest.TestCase):
             local.write_bytes(RULES)
             recording = root / "gbs.123456789abc"
             remote = recording / "custom_rules.yaml"
-            for source, legacy, digest, expected in (
-                (str(local), "", "", local),
-                ("", str(local), "", local),
-                (URL, "", "", remote),
-                (URL, "", hashlib.sha256(b"ok").hexdigest(), remote),
-                (URL, str(local), "", None),
-                (str(local), "", "a" * 64, None),
-                ("", "", "a" * 64, None),
+            for source, digest, expected in (
+                (str(local), "", local),
+                (URL, "", remote),
+                (URL, hashlib.sha256(b"ok").hexdigest(), remote),
+                (str(local), "a" * 64, None),
+                ("", "a" * 64, None),
             ):
                 recording.mkdir()
                 for name in ("ready", "capture.scap", "evidence.jsonl"):
@@ -117,7 +115,6 @@ class AnalyzeTests(unittest.TestCase):
                     GBS_RECORDING=str(recording),
                     ACTION_PATH=str(action),
                     POLICY_FILE=source,
-                    CUSTOM_RULE_FILE=legacy,
                     POLICY_SHA256=digest,
                     REQUESTED_REF="",
                     FILTERS_CONFIG="",

@@ -71,10 +71,13 @@ matching overrides in [PR Tests](./.github/workflows/pr-tests.yaml). Keep each R
 directly above its version. Strato Core uses `X.Y.Z-rN` so Renovate can pick up packaging revisions
 and skip candidate builds.
 
-## Migrate to v3
+## Migration
+
+When upgrading from v3, rename the Analyze rule file input to `policy-file`. The previous
+input is no longer recognized. Local paths still work without a digest.
 
 SCAP can contain credentials, environment variables and payload bytes. Run all three actions in the
-**same job**, including every matrix worker and cleanup job. Pin all three to the same reviewed v3
+**same job**, including every matrix worker and cleanup job. Pin all three to the same reviewed
 commit in production. The example uses the repository checkout for local actions.
 
 ```yaml
@@ -110,7 +113,7 @@ commit. Use trusted actions and rule files. See the [matrix test](.github/workfl
 - Remove `artifact-prefix`, `artifact-prefixes`, capture downloads and separate replay jobs. Replace
   any v1 stop step too. It uploads before same-job analysis can intervene.
 - Remove `mode` from both steps. Falco live mode has been removed. Move `detector-*`,
-  `custom-rule-file` and `cicd-rules` from `/start` to `/analyze`. Use `/protect` for enforcement.
+  `policy-file` and `cicd-rules` from `/start` to `/analyze`. Use `/protect` for enforcement.
 - Remove image overrides from `/stop` and capture version, repository and log level from `/analyze`.
   Remove the obsolete `extract-chisels` input.
 - Forward only counts to downstream jobs. `capture-count` is 1 on success. `detection-count`
@@ -118,11 +121,10 @@ commit. Use trusted actions and rule files. See the [matrix test](.github/workfl
   analysis is incomplete. For matrices, summarize each worker separately to avoid overwriting
   identically named job outputs.
 
-### Remote detection rules
+### Detection rules
 
 Analyze and Protect both accept `policy-file` and `policy-sha256`. Analyze takes Falco rules
-and Protect takes a Tetragon policy. Analyze still accepts `custom-rule-file` as an alias.
-Specify only one file input per step.
+and Protect takes a Tetragon policy.
 
 Use a local path or a direct HTTPS URL. For a public rule file,
 pin the URL to a reviewed commit. Keep the URL and optional digest under trusted workflow
@@ -211,7 +213,7 @@ report shows the full registry SHA-256 digest, never a Docker image ID. The tag 
 not a verification of the registry tag-to-digest mapping. The table describes observed containers,
 not every image built or pushed.
 
-Use [filters-config](./analyze/src/filters.config) for report exclusions. The v3 filters operate on
+Use [filters-config](./analyze/src/filters.config) for report exclusions. The filters operate on
 collected columns. The supported conditions are `field in {"a", "b"}`, `field == "value"` and
 `field matches "regex"` (Python regular expressions), joined with `and`. Use trusted configs.
 Unsupported display filters fail analysis. Filters leave the original SCAP and Falco rules

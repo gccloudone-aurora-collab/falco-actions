@@ -54,13 +54,13 @@ Inputs
 
 Read the workflow at the captured commit and the reviewed summaries. Identify coverage gaps. Counts alone cannot establish which paths, commands or hosts were used. Do not infer exact allowlists from them.
 
-Build .github/falco/<job-id>.yaml for each distinct job. Give matrix variants separate files when their intended behavior differs materially. Write native rules, macros, lists and narrowly scoped exceptions that Ghost-Based Sensors can load with custom-rule-file. Give job-specific rules distinctive names or tags for reporting.
+Build .github/falco/<job-id>.yaml for each distinct job. Give matrix variants separate files when their intended behavior differs materially. Write native rules, macros, lists and narrowly scoped exceptions that Ghost-Based Sensors can load with policy-file. Give job-specific rules distinctive names or tags for reporting.
 
 Derive allowed behavior from the job’s purpose and evidence. Distinguish the workload from checkout, runner services and sensor operations. Compare executable paths, ancestry, security-relevant arguments, write targets, remotes and network use. For example, certificate validation can be entirely local after checkout. Permission to push an update branch belongs to the publishing job. Keep stable boundaries specific. Generalize run IDs, temporary names, runner versions and rotating service IPs. An HTTPS port match alone cannot establish the destination hostname. Describe findings in terms the event proves, such as a file opened for writing or a push invoked. Keep secret-bearing command lines out of alert output.
 
 Parse the YAML, check field types and filter literal lengths, and compile each file with the recorded Falco detector version when available. For example, use fd.rnet for a remote CIDR. Our Falco 0.45.2 detector rejected a 304-byte literal with a 256-byte parameter limit. Prefer short conditions that preserve the intended boundary. Run a fresh baseline with the proposed rules in the same job. Investigate baseline alerts. Exercise benign positive and negative controls for the important rules, such as an expected output file versus an unexpected path. Distinguish sample-data checks, engine compilation and actual replay in the validation results.
 
-Deliver the downloadable rule files, a small job-to-file mapping, coverage gaps, and the verified custom-rule-file input. Cite the workflow/run and authoritative Falco sources used. Generate files only.
+Deliver the downloadable rule files, a small job-to-file mapping, coverage gaps, and the verified policy-file input. Cite the workflow/run and authoritative Falco sources used. Generate files only.
 
 Rule structure: https://falco.org/docs/concepts/rules/basic-elements/
 Filter fields: https://falco.org/docs/reference/rules/supported-fields/
@@ -80,10 +80,10 @@ Inputs
 - Ghost-Based Sensors repository: gccloudone-aurora-collab/ghost-based-sensors (ref: main)
 - Findings policy: [default: report warnings; fail on selected findings only if I explicitly request a gate]
 
-Start with the supplied workflow. Preserve its workload and the capture, stop, failure-handling, local cleanup, and report steps that already work. Verify how the selected analyze action loads a single custom-rule-file. Keep the existing capture-image-ref so extraction uses the matching capture image.
+Start with the supplied workflow. Preserve its workload and the capture, stop, failure-handling, local cleanup, and report steps that already work. Verify how the selected analyze action loads a single policy-file. Keep the existing capture-image-ref so extraction uses the matching capture image.
 
 Map each captured job to exactly one loadable rule file. For replay inside the workload job, when filenames match job IDs, use:
-  custom-rule-file: '${{ github.workspace }}/.github/falco/${{ github.job }}.yaml'
+  policy-file: '${{ github.workspace }}/.github/falco/${{ github.job }}.yaml'
 Keep replay in the same job. Map distinct matrix variants explicitly.
 
 If the reviewed files are already standalone, wire them directly. If shared lists, macros or common rules are supplied separately, generate one self-contained YAML sequence per job. Include required definitions before use, reconcile identical definitions, resolve conflicting names explicitly, and check rule order for overlapping matches. Preserve each job’s permissions profile: a read-only validation job must still alert on publishing behavior allowed in another job.

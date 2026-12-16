@@ -50,6 +50,6 @@ def download(url: str, digest: str) -> bytes:
 
 
 if __name__ == "__main__":
-    rules = download(os.environ["CUSTOM_RULE_FILE"], os.getenv("POLICY_SHA256", ""))
+    rules = download(os.environ["POLICY_FILE"], os.getenv("POLICY_SHA256", ""))
     with (Path(os.environ["RECORDING"]) / "custom_rules.yaml").open("xb") as output:
         output.write(rules)

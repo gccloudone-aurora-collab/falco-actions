@@ -19,10 +19,6 @@ inputs:
   cicd-rules:
     description: 'Load bundled CI/CD rules during replay'
     default: 'true'
-  custom-rule-file:
-    description: 'Legacy alias for policy-file. Specify only one.'
-    default: ''
-    required: false
   policy-file:
     description: 'Local file or direct HTTPS URL to trusted Falco rules'
     default: ''
@@ -103,7 +99,6 @@ runs:
         VERBOSE: ${{ inputs.verbose }}
         POLICY_FILE: ${{ inputs.policy-file }}
         POLICY_SHA256: ${{ inputs.policy-sha256 }}
-        CUSTOM_RULE_FILE: ${{ inputs.custom-rule-file }}
         DETECTOR_VERSION: ${{ inputs.detector-version }}
         DETECTOR_IMAGE: ${{ inputs.detector-image }}
         DETECTOR_LOG_LEVEL: ${{ inputs.detector-log-level }}

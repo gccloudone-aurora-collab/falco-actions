@@ -24,7 +24,7 @@ contains the rule file. This snippet assumes the start step has `id: sensor` and
   uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@main
   with:
     capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
-    custom-rule-file: ${{ github.workspace }}/.github/falco/github-runner-examples.yaml
+    policy-file: ${{ github.workspace }}/.github/falco/github-runner-examples.yaml
     cicd-rules: false
 ```
 
@@ -34,7 +34,7 @@ analysis step before replay. Add a workflow decision based on your own named fin
 should fail on drift. Replay after publication can flag an unexpected push after it happened.
 
 For distinct jobs, copy and tailor the file as `.github/falco/<job-id>.yaml`, then use
-`custom-rule-file: ${{ github.workspace }}/.github/falco/${{ github.job }}.yaml`. Each copy must
+`policy-file: ${{ github.workspace }}/.github/falco/${{ github.job }}.yaml`. Each copy must
 include the macros its rules reference. Use a trusted rule revision when evaluating a workload that
 can alter the checkout.
 

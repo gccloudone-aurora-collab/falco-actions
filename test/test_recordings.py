@@ -84,7 +84,7 @@ fi
             DETECTOR_PRIORITY="debug",
             FILTERS_CONFIG="src/filters.config",
             DEFAULT_CI_CD_RULES="true",
-            CUSTOM_RULE_FILE="",
+            POLICY_FILE="",
             VERBOSE="true",
             EXTRACT_CONNECTIONS="true",
             EXTRACT_DNS="true",
