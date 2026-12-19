@@ -7,7 +7,7 @@ requires-python = ">=3.10"
 dependencies = ["click==8.5.1"]
 
 [project.optional-dependencies]
-openai = ["openai==3.61.0", "httpx==0.29.0"]
+openai = ["openai==3.74.1", "httpx==0.29.0"]
 
 [tool.uv]
 # Actions execute scripts directly from the checkout.
